@@ -15,7 +15,7 @@
     head: '사업지구',
     ringColor: '#222222',
     ringW: 1.8,
-    ringBuf: 0.9,
+    ringBuf: 0.25,
     ringShow: true,
     fontPct: 100,
     river: { river_nat: true, river_loc: true, river_small: true },
@@ -105,7 +105,7 @@
       if (o.ringShow === false) return null;
       const sg = (k, d) => App.styGet('tg:ring', k, d), rw = Number(o.ringW || 1.8) * s, dd = sg('dash', 'solid');
       const out = [
-        ...(Number(o.ringBuf) > 0 ? [new ol.style.Style({ stroke: new ol.style.Stroke({ color: sg('halo', '') || ringStroke(ringCol()), width: (Number(o.ringW || 1.8) + 2 * Number(o.ringBuf)) * s }) })] : []),
+        ...(Number(o.ringBuf) > 0 ? [new ol.style.Style({ stroke: new ol.style.Stroke({ color: sg('halo', '') || ringStroke(ringCol()), width: (Number(o.ringW || 1.8) + 2 * Number(o.ringBuf) * App.PX_PER_MM96) * s }) })] : []),
         new ol.style.Style({ stroke: new ol.style.Stroke({ color: ringCol(), width: rw, lineDash: dd === 'dashed' ? [rw * 3.5, rw * 2.2] : dd === 'dotted' ? [rw * 0.6, rw * 1.8] : undefined }) }),
       ];
       if (sg('lshow', true) === false) return out;
@@ -116,7 +116,7 @@
     if (k === 'river') {
       const r = RIVER.find(x => x.id === f.get('rid')); if (!r || !o.river[r.id]) return null;
       const rg = (k, d) => App.styGet('tg:' + r.id, k, d), rc = rg('color', r.color), rhw = Number(rg('haloW', 0)) || 0;
-      const st = [...(rhw > 0 ? [new ol.style.Style({ stroke: new ol.style.Stroke({ color: rg('halo', '#ffffff'), width: (Number(rg('width', 1.2)) + 2 * rhw) * s }) })] : []), new ol.style.Style({ fill: new ol.style.Fill({ color: hexA(rc, 0.45) }), stroke: new ol.style.Stroke({ color: rc, width: Number(rg('width', 1.2)) * s }) })];
+      const st = [...(rhw > 0 ? [new ol.style.Style({ stroke: new ol.style.Stroke({ color: rg('halo', '#ffffff'), width: (Number(rg('width', 1.2)) + 2 * rhw * App.PX_PER_MM96) * s }) })] : []), new ol.style.Style({ fill: new ol.style.Fill({ color: hexA(rc, 0.45) }), stroke: new ol.style.Stroke({ color: rc, width: Number(rg('width', 1.2)) * s }) })];
       const lp = (set && set.viewExtent && App.protLabelPoint) ? (App.protLabelPoint(f, set) || f.get('lp')) : f.get('lp');
       const nm = f.get('name'), named = nm && nm !== r.cls && !/구역$/.test(nm);
       if (lp && f.get('labelMe') && rg('lshow', true) !== false) {

@@ -47,7 +47,7 @@
     // ecobank
     { cat: 'ecobank', id: 'eco1', grade: '1', label: '생태자연도 1등급', short: '생태자연도 1등급', src: 'eco1', name: () => '생태자연도 1등급', labelNearest: true, color: '#1AA800', note: ECZ },
     // vworld
-    { cat: 'vworld', group: 'sep', id: 'forest_gen', label: '산림유전자원보호구역 (산림보호구역 중)', short: '산림유전자원보호구역', src: 'vworld', data: 'LT_C_UF151', attr: 'uname:like:산림유전자원', name: sg, color: '#33691E', note: SEP },
+    { cat: 'vworld', group: 'sep', id: 'forest_gen', label: '산림유전자원보호구역 (산림보호구역 중)', short: '산림유전자원보호구역', src: 'local', local: 'data/forestgen_kdpa.geojson', srcName: '보호·보전지역 정보망(KDPA)', nameField: 'name', color: '#33691E', note: { src: '보호·보전지역 정보망(KDPA, kdpa.kr)', tags: ['2025년 12월'], extra: ['산림청 산림유전자원보호구역 전국 구역 (개별 명칭 없음)', '브이월드 산림보호구역 자료는 종류 구분이 대부분 비어 있어 사용하지 않음'] } },
     { cat: 'vworld', group: 'sep', id: 'np_nat', label: '국립공원', short: '국립공원', src: 'vworld', data: 'LT_C_WGISNPGUG', name: p => p.park_name, color: '#1B7F3B', note: SEP },
     { cat: 'vworld', group: 'sep', id: 'np_do', label: '도립공원', short: '도립공원', src: 'vworld', data: 'LT_C_WGISNPDO', name: p => p.park_name, color: '#5E9E1F', note: SEP },
     { cat: 'vworld', group: 'sep', id: 'np_gun', label: '군립공원', short: '군립공원', src: 'vworld', data: 'LT_C_WGISNPGUN', name: p => p.park_name, color: '#A08A00', note: SEP },
@@ -162,7 +162,7 @@
         ? new ol.style.Style({ fill: new ol.style.Fill({ color: hexA(col, 0.45) }), stroke: new ol.style.Stroke({ color: col, width: w, lineDash: dsh }) })
         : new ol.style.Style({ fill: new ol.style.Fill({ color: hexA(col, 0.18) }), stroke: new ol.style.Stroke({ color: col, width: w, lineDash: dsh }) });
       // 버퍼: 선 아래에 더 굵은 테두리 선
-      if (lk.haloW > 0 && !p.point) st = [new ol.style.Style({ stroke: new ol.style.Stroke({ color: lk.halo, width: w + 2 * lk.haloW * s }) }), st];
+      if (lk.haloW > 0 && !p.point) st = [new ol.style.Style({ stroke: new ol.style.Stroke({ color: lk.halo, width: w + 2 * lk.haloW * App.PX_PER_MM96 * s }) }), st];
       if (cache.size > 500) cache.clear();
       cache.set(key, st);
     }
@@ -181,7 +181,7 @@
     return [].concat(st, new ol.style.Style({ geometry: new ol.geom.Point(lp), text: new ol.style.Text({
       // 글자 크기(%)·글자 색(비우면 레이어 색)·버퍼 색·두께는 초기 입지 검토 > 출력 > 표시 스타일에서
       text: label, font: `bold ${Math.round(lk.pt * 0.3528 * App.PX_PER_MM96 * s * ((Number(App.opts.lblPct) || 100) / 100) * ((Number(ls.size) || 100) / 100) * ((Number(LS.lsize) || 100) / 100) * 10) / 10}px "EcoFont","Malgun Gothic",sans-serif`,
-      fill: new ol.style.Fill({ color: ls.auto === false && ls.color ? ls.color : (LS.lauto === false && LS.lcolor ? LS.lcolor : (App.opts.lblColor || col)) }), stroke: new ol.style.Stroke({ color: ls.halo || LS.lhalo || App.opts.lblHalo || '#fff', width: (ls.haloW != null && ls.haloW !== '' ? Number(ls.haloW) : (LS.lhaloW != null && LS.lhaloW !== '' ? Number(LS.lhaloW) : (App.opts.lblHaloW == null ? 3 : Number(App.opts.lblHaloW)))) * s }), overflow: true, offsetY: p.point ? -11 * s : 0 }) }));
+      fill: new ol.style.Fill({ color: ls.auto === false && ls.color ? ls.color : (LS.lauto === false && LS.lcolor ? LS.lcolor : (App.opts.lblColor || col)) }), stroke: new ol.style.Stroke({ color: ls.halo || LS.lhalo || App.opts.lblHalo || '#fff', width: (ls.haloW != null && ls.haloW !== '' ? Number(ls.haloW) : (LS.lhaloW != null && LS.lhaloW !== '' ? Number(LS.lhaloW) : (App.opts.lblHaloW == null ? 0.8 : Number(App.opts.lblHaloW)))) * App.PX_PER_MM96 * s }), overflow: true, offsetY: p.point ? -11 * s : 0 }) }));
   };
 
   // ------------------------------------------------------------ 자료 받기

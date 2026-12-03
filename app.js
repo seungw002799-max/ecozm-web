@@ -270,11 +270,14 @@ function arrowStyle(f, s, res) {
   const line = new ol.geom.LineString([a, b]);
   const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
   const head = (p, rot) => new ol.style.Style({ geometry: new ol.geom.Point(p),
-    image: new ol.style.RegularShape({ points: 3, radius: 7 * s * wk, rotation: rot, fill: new ol.style.Fill({ color: '#000' }) }) });
+    image: new ol.style.RegularShape({ points: 3, radius: 7 * s * wk, rotation: rot, fill: new ol.style.Fill({ color: '#000' }), stroke: lineHalo > 0 ? new ol.style.Stroke({ color: '#fff', width: lineHalo * 2 * s, lineJoin: 'round' }) : undefined }) });
+  const headIn = (p, rot) => new ol.style.Style({ geometry: new ol.geom.Point(p), image: new ol.style.RegularShape({ points: 3, radius: 7 * s * wk, rotation: rot, fill: new ol.style.Fill({ color: '#000' }) }) });
   const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   // 글자: 화살표와 겹치지 않게 선의 수직 방향(위쪽 또는 오른쪽)으로 글자 크기만큼 띄움 (흰 테두리 글자)
   const label = adj.text != null && adj.text !== '' ? adj.text : (f.get('label') || '');
   const pt = Number(adj.size) || Number(App.opts.arrowPt) || 10.5;
+  const haloW = (adj.halo != null && adj.halo !== '' ? Math.max(0, Number(adj.halo)) : (App.opts.arrowHalo != null && App.opts.arrowHalo !== '' ? Math.max(0, Number(App.opts.arrowHalo)) : 1)) * 2 * App.PX_PER_MM96;   // 글자 버퍼 mm (글자 둘레 한쪽 두께)
+  const lineHalo = (adj.lhalo != null && adj.lhalo !== '' ? Math.max(0, Number(adj.lhalo)) : (App.opts.arrowLineHalo != null && App.opts.arrowLineHalo !== '' ? Math.max(0, Number(App.opts.arrowLineHalo)) : 0.4)) * App.PX_PER_MM96;   // 화살표(막대·머리) 버퍼 mm
   const fpx = Math.round(pt * 0.3528 * PXMM * 10) / 10;
   const font = `${fpx}px "EcoFont","Malgun Gothic",sans-serif`;
   arrowStyle.ctx = arrowStyle.ctx || document.createElement('canvas').getContext('2d');
@@ -285,12 +288,12 @@ function arrowStyle(f, s, res) {
   const d = 4 * s + Math.abs(nx) * tw / 2 + Math.abs(ny) * th / 2;
   const ox = nx * d + (Number(adj.lx) || 0) * PXMM, oy = -ny * d + (Number(adj.ly) || 0) * PXMM;
   return [
-    new ol.style.Style({ geometry: line, stroke: new ol.style.Stroke({ color: '#fff', width: 5 * s * wk }) }),
+    ...(lineHalo > 0 ? [new ol.style.Style({ geometry: line, stroke: new ol.style.Stroke({ color: '#fff', width: 2.2 * s * wk + lineHalo * 2 * s }) }), head(b, Math.PI / 2 - ang), head(a, -Math.PI / 2 - ang)] : []),   // 버퍼: 막대와 머리를 같은 두께로
     new ol.style.Style({ geometry: line, stroke: new ol.style.Stroke({ color: '#000', width: 2.2 * s * wk }) }),
-    head(b, Math.PI / 2 - ang), head(a, -Math.PI / 2 - ang),
+    headIn(b, Math.PI / 2 - ang), headIn(a, -Math.PI / 2 - ang),
     new ol.style.Style({ geometry: new ol.geom.Point(mid), text: new ol.style.Text({
       text: label, font, textAlign: 'center', textBaseline: 'middle', offsetX: ox, offsetY: oy,
-      fill: new ol.style.Fill({ color: '#000' }), stroke: new ol.style.Stroke({ color: '#fff', width: 4 * s }), overflow: true }) }),
+      fill: new ol.style.Fill({ color: '#000' }), stroke: haloW > 0 ? new ol.style.Stroke({ color: '#fff', width: haloW * s }) : undefined, overflow: true }) }),
   ];
 }
 // 화살표 추가/교체: pts = [[x,y],[x,y]] (EPSG:5186)
@@ -339,7 +342,7 @@ function siteStyleFull(f, s) {
 function siteStyle(cat, s, op) {
   const st = App.catStyleFor(cat);
   const a = op == null || op === '' ? 1 : Math.max(0, Math.min(1, Number(op)));   // 도면별 투명도 (도면 출력)
-  const hc = (App.styGet||((i,k,d)=>d))('site:' + cat, 'halo', '#ffffff'), hw = Number((App.styGet||((i,k,d)=>d))('site:' + cat, 'haloW', 0)) || 0;   // 버퍼 (스타일 편집기)
+  const hc = (App.styGet||((i,k,d)=>d))('site:' + cat, 'halo', '#ffffff'), hw = (Number((App.styGet||((i,k,d)=>d))('site:' + cat, 'haloW', 0)) || 0) * App.PX_PER_MM96;   // 버퍼 mm → px   // 버퍼 (스타일 편집기)
   return cached(`s|${cat}|${st.color}|${st.width}|${st.dash}|${s.toFixed(3)}|${a}|${hc}${hw}`, () => {
     const w = st.width * s;
     const main = new ol.style.Style({ stroke: new ol.style.Stroke({ color: hexA(st.color, a), width: w, lineDash: dashArr(st.dash, w), lineCap: 'butt' }) });

@@ -353,7 +353,9 @@
     POS_ORDER.forEach(key => {
       const c = cfg.els[key];
       if (!c.show) return;
-      const b = BUILD[key](ctx, c, env);
+      let b = BUILD[key](ctx, c, env);
+      { const H = (key === 'scalebar' || key === 'legend') ? Math.max(0, Number(c.halo) || 0) : 0;   // 바깥 흰색 버퍼: 검은 테두리 바깥쪽
+        if (b && H > 0) { const ib = b; b = Object.assign({}, ib, { w: ib.w + 2 * H, h: ib.h + 2 * H, draw(x, y) { ctx.save(); ctx.fillStyle = '#fff'; ctx.fillRect(x, y, ib.w + 2 * H, ib.h + 2 * H); ctx.restore(); ib.draw(x + H, y + H); } }); } }
       if (!b) return;
       let x = c.x, y = c.y;
       if (x == null || y == null) {
@@ -529,7 +531,7 @@
       arrs.forEach(f => { const k = f.get('key'), kind = k === 'eco1' ? 'eco1' : k.split('|')[0]; if (!groups.has(kind)) groups.set(kind, []); groups.get(kind).push(f); });
       const glist = [...groups.entries()].map(([kind, fs]) => ({ kind, fs: fs.slice().sort((a, b) => dOf(a.get('key')) - dOf(b.get('key'))) }))
         .sort((a, b) => dOf(a.fs[0].get('key')) - dOf(b.fs[0].get('key')));
-      h += '<div class="sty-sub">화살표 <span class="bulk"><button type="button" class="btn small" data-aall="1">전체 선택</button><button type="button" class="btn small" data-aall="0">전체 해제</button></span></div><ul class="bullets"><li>체크: 화살표 켜기/끄기 (구분 체크는 묶음 전체)</li><li>조정: 위치 0.5mm, 길이·굵기 5%, 회전 1°씩 (Shift: 10배)</li></ul><div class="ar-list">';
+      h += '<div class="sty-sub">화살표 <span class="bulk"><button type="button" class="btn small" data-aall="1">전체 선택</button><button type="button" class="btn small" data-aall="0">전체 해제</button></span></div><ul class="bullets"><li>체크: 화살표 켜기/끄기 (구분 체크는 묶음 전체)</li><li>조정: 위치 0.5mm, 길이·굵기 5%, 회전 1°씩 (Shift: 10배)</li><li>아래 전체 값은 [조정]에서 따로 정하지 않은 화살표에 적용</li></ul><div class="ar-all grid2"><label class="field"><span>전체 글자 크기(pt)</span><input type="number" step="0.5" min="4" data-ag="arrowPt" value="' + (App.opts.arrowPt || '') + '" placeholder="10.5"></label><label class="field"><span>전체 글자 버퍼(mm)</span><input type="number" step="0.05" min="0" data-ag="arrowHalo" value="' + (App.opts.arrowHalo != null ? App.opts.arrowHalo : '') + '" placeholder="1"></label><label class="field"><span>전체 화살표 버퍼(mm)</span><input type="number" step="0.05" min="0" data-ag="arrowLineHalo" value="' + (App.opts.arrowLineHalo != null ? App.opts.arrowLineHalo : '') + '" placeholder="0.4"></label><div class="row"><button type="button" class="btn small" data-aresetall="1">화살표 전체 초기화</button></div></div><div class="ar-list">';
       glist.forEach(g => {
         const p = (App.PROT || []).find(x => x.id === g.kind);
         const col = p ? App.protLook(p).color : '#1AA800', gname = p ? App.protLook(p).name : '생태자연도 1등급';
@@ -545,7 +547,9 @@
             <button type="button" class="btn small ar-adj${adjd ? ' on' : ''}" data-aopen="${esc(k)}">조정</button></div>
             <div class="ar-panel el-body" data-apanel="${esc(k)}" ${openArr.has(k) ? '' : 'hidden'}>
             <label class="field full"><span>글자</span><input type="text" data-ak="${esc(k)}" data-af="text" value="${esc(a.text || '')}" placeholder="${esc(f.get('label'))}"></label>
-            <label class="field"><span>글자 크기(pt)</span><input type="number" step="0.5" min="4" data-ak="${esc(k)}" data-af="size" value="${a.size || ''}" placeholder="10.5"></label>
+            <label class="field"><span>글자 크기(pt)</span><input type="number" step="0.5" min="4" data-ak="${esc(k)}" data-af="size" value="${a.size || ''}" placeholder="${App.opts.arrowPt || 10.5}"></label>
+            <label class="field"><span>글자 버퍼(mm)</span><input type="number" step="0.05" min="0" data-ak="${esc(k)}" data-af="halo" value="${a.halo != null ? a.halo : ''}" placeholder="${App.opts.arrowHalo != null ? App.opts.arrowHalo : 1}"></label>
+            <label class="field"><span>화살표 버퍼(mm)</span><input type="number" step="0.05" min="0" data-ak="${esc(k)}" data-af="lhalo" value="${a.lhalo != null ? a.lhalo : ''}" placeholder="${App.opts.arrowLineHalo != null ? App.opts.arrowLineHalo : 0.4}"></label>
             <div class="sty-sub full">화살표 모양</div>
             <div class="pos-row full">${step(k, 'len', '길이', '－', '＋', 5)}${step(k, 'w', '굵기', '－', '＋', 5)}<span class="unit">%</span></div>
             <div class="pos-row full">${step(k, 'rot', '회전', '↺', '↻', 1)}<span class="unit">° (시계 방향 +)</span></div>
@@ -599,6 +603,7 @@
         if (f === 'pt') tgt.pt = Number(t.value) || null; else tgt[f] = t.value;
         changed(); return;
       }
+      if (t.dataset.ag) { App.opts[t.dataset.ag] = t.value === '' ? null : Number(t.value); changed(); return; }
       if (t.dataset.ak) {
         const k = t.dataset.ak, f = t.dataset.af;
         const a = (App.opts.arrowAdj = App.opts.arrowAdj || {})[k] = (App.opts.arrowAdj[k] || {});
@@ -642,6 +647,7 @@
       if (all) { const on = all.dataset.aall === '1'; arrowFeats().forEach(f => setArrowOn(f.get('key'), on)); box.querySelectorAll('[data-aon],[data-agrp]').forEach(c => { c.checked = on; c.indeterminate = false; }); return; }
       const op = e.target.closest('[data-aopen]');
       if (op) { const k = op.dataset.aopen, pn = box.querySelector(`[data-apanel="${CSS.escape(k)}"]`); if (pn) { pn.hidden = !pn.hidden; if (pn.hidden) openArr.delete(k); else openArr.add(k); } return; }
+      if (e.target.closest('[data-aresetall]')) { if (confirm('모든 화살표의 조정값(위치·길이·글자 등)과 전체 값을 처음 상태로 되돌릴까요?')) { App.opts.arrowAdj = {}; App.opts.arrowPt = null; App.opts.arrowHalo = null; App.opts.arrowLineHalo = null; changed(); buildStyleUI(true); } return; }
       const b = e.target.closest('[data-areset]'); if (!b) return;
       if (App.opts.arrowAdj) delete App.opts.arrowAdj[b.dataset.areset];
       changed(); buildStyleUI(true);
@@ -688,7 +694,9 @@
     if (!App.LABELS_OFF && App.theme === 'prot' && App.opts.protLabel !== false) App.src.prot.getFeatures().forEach(f => { const p = (App.PROT || []).find(x => x.id === f.get('kind')); if (p && (App.opts.protShow || {})[p.id] !== false && (!p.labelNearest || f.get('labelMe'))) fs.push(f); });
     if (!App.ADM_LABELS_OFF && App.opts.adm && App.opts.admLabel !== false) App.src.admin.getFeatures().forEach(f => fs.push(f));
     if ((App.opts.siteLabel || {}).show !== false) App.sites.filter(s => s.feature).forEach(s => fs.push(s.feature));
+    if (App.theme === 'prot' && App.ringLabelPoint) App.src.pick.getFeatures().forEach(f => { if (f.get('pk') === 'ring' && App.ringLabelShown && App.ringLabelShown(f)) fs.push(f); });   // 검토 반경 글자
     fs.forEach(f => {
+      if (f.get('pk') === 'ring') { const lp = App.ringLabelPoint(f); const q = lp && map.getPixelFromCoordinate(lp); if (q) { const d = Math.hypot(q[0] - px[0], q[1] - px[1]); if (d < bd) { bd = d; best = f; } } return; }
       const site = f.get('siteId') != null ? App.sites.find(x => x.id === f.get('siteId')) : null;
       const lp = site ? App.siteLabelPoint(site) : f.get('kind') === 'adm' && App.admLabelPoint ? App.admLabelPoint(f, set) : App.protLabelPoint(f, set); if (!lp) return;
       let q = map.getPixelFromCoordinate(lp); if (!q) return;
@@ -754,9 +762,10 @@
       e.stopPropagation(); e.preventDefault();
       if (lf.get('siteId') != null) {   // 도면 명칭 글자 바꾸기
         const s = App.sites.find(x => x.id === lf.get('siteId')); if (!s) return;
-        const v = prompt('도면 명칭 (비우면 구분 이름)', s.labelText || s.category); if (v === null) return;
-        s.labelText = v.trim() && v.trim() !== s.category ? v.trim() : ''; App.liveSets.forEach(x => x.changed()); redraw(); return;
+        popup(e.clientX, e.clientY, '도면 명칭 · ' + esc(s.category), '<label class="pp-w">글자 <input type="text" data-sn="text" value="' + esc(s.labelText || '') + '" placeholder="' + esc(s.category) + '"></label><div class="pp-note">비우면 구분 이름 · 크기·색·버퍼는 레이어·문자 스타일 &gt; ' + esc(s.category) + ' (도면)</div>', t => { if (t.dataset.sn !== 'text') return; const v = t.value.trim(); s.labelText = v && v !== s.category ? v : ''; App.liveSets.forEach(x => x.changed()); });
+        return;
       }
+      if (lf.get('pk') === 'ring') { ringPopup(lf, e.clientX, e.clientY); return; }
       if (lf.get('kind') !== 'adm') { labelPopup(lf, e.clientX, e.clientY); if (lf.get('kind') === 'water' && lf.get('name') === App.WATER_UNK && lf.get('wuid') && App.waterConfirm) { const pp = document.getElementById('propPop'), wid = lf.get('wuid'), cx = e.clientX, cy = e.clientY; if (pp) { const d = document.createElement('div'); d.className = 'pp-wconf'; d.innerHTML = '<b>명칭 미확인</b> <button type="button" class="btn small">명칭 확인</button>'; d.querySelector('button').onclick = () => { pp.hidden = true; App.waterConfirm(wid, cx, cy); }; const body = pp.querySelector('.pp-h'); if (body && body.nextSibling) pp.insertBefore(d, body.nextSibling); else pp.prepend(d); } } return; }   // 레이어 명칭: 속성 창
       const key = lf.get('kind') === 'adm' ? 'adm|' + lf.get('name') : App.protLabelKey(lf);
       App.opts.protLabelText = App.opts.protLabelText || {};
@@ -785,12 +794,24 @@
     const p = (App.PROT || []).find(q => q.id === id); if (!p) return; const lk = App.protLook(p);
     popup(x, y, '레이어 · ' + esc(lk.name), `<label class="check"><input type="checkbox" data-pp="show" ${(App.opts.protShow || {})[id] !== false ? 'checked' : ''}> 지도에 표시</label>
       <div class="pp-g"><label>레이어 색 <input type="color" data-pp="color" value="${lk.color}"></label><label>두께 <input type="number" data-pp="width" min="0.5" max="10" step="0.5" value="${lk.width}"></label>
-      <label>버퍼 색 <input type="color" data-pp="halo" value="${lk.halo}"></label><label>버퍼 <input type="number" data-pp="haloW" min="0" max="10" step="0.5" value="${lk.haloW}"></label>
+      <label>버퍼 색 <input type="color" data-pp="halo" value="${lk.halo}"></label><label>버퍼 <input type="number" data-pp="haloW" min="0" max="5" step="0.05" value="${lk.haloW}"> <small>mm</small></label>
       <label class="pp-w">선 종류 <select data-pp="dash">${DASHES.map(d => `<option value="${d[0]}" ${lk.dash === d[0] ? 'selected' : ''}>${d[1]}</option>`).join('')}</select></label></div>`, t => {
       const k = t.dataset.pp; if (!k) return;
       if (k === 'show') { App.opts.protShow = App.opts.protShow || {}; App.opts.protShow[id] = t.checked; return; }
       App.opts.protCustom = App.opts.protCustom || {}; const c = App.opts.protCustom[id] = Object.assign({}, App.opts.protCustom[id]);
       c[k] = t.type === 'number' ? Number(t.value) : t.value;
+    });
+  }
+  // 검토 반경 글자 (예: '검토 반경 5km'): 표시·글자 바꾸기. 글자 크기·색·버퍼는 '레이어·문자 스타일 > 반경 원'에서
+  function ringPopup(f, x, y) {
+    const key = App.ringKey(f), rt = (App.opts.ringText || {})[key] || {}, orig = f.get('label') || '';
+    popup(x, y, '반경 글자 · ' + esc(orig), '<label class="check"><input type="checkbox" data-rl="show" ' + (rt.hide ? '' : 'checked') + '> 글자 표시</label>' +
+      '<label class="pp-w">글자 <input type="text" data-rl="text" value="' + esc(rt.text || '') + '" placeholder="' + esc(orig) + '"></label>' +
+      '<div class="pp-note">비우면 원래 글자 · 크기·색·버퍼는 레이어·문자 스타일 &gt; 반경 원</div>', t => {
+      const k = t.dataset.rl; if (!k) return;
+      App.opts.ringText = App.opts.ringText || {}; const s = App.opts.ringText[key] = Object.assign({}, App.opts.ringText[key]);
+      if (k === 'show') s.hide = !t.checked; else { const v = t.value.trim(); if (!v || v === orig) delete s.text; else s.text = v; }
+      if (!s.hide && !s.text) delete App.opts.ringText[key];
     });
   }
   function labelPopup(f, x, y) {
@@ -801,7 +822,7 @@
       <div class="pp-g"><label>크기 <input type="number" data-pl="size" min="30" max="400" step="10" value="${ls.size || 100}"> %</label>
       <label>글자 색 <input type="color" data-pl="color" value="${ls.color || lk.color}" ${ls.auto === false ? '' : 'disabled'}></label>
       <label class="check pp-w"><input type="checkbox" data-pl="auto" ${ls.auto === false ? '' : 'checked'}> 레이어 색과 같게</label>
-      <label>버퍼 색 <input type="color" data-pl="halo" value="${ls.halo || App.opts.lblHalo || '#ffffff'}"></label><label>버퍼 <input type="number" data-pl="haloW" min="0" max="10" step="0.5" value="${ls.haloW != null && ls.haloW !== '' ? ls.haloW : (App.opts.lblHaloW == null ? 3 : App.opts.lblHaloW)}"></label></div>`, (t, el) => {
+      <label>버퍼 색 <input type="color" data-pl="halo" value="${ls.halo || App.opts.lblHalo || '#ffffff'}"></label><label>버퍼 <input type="number" data-pl="haloW" min="0" max="5" step="0.05" value="${ls.haloW != null && ls.haloW !== '' ? ls.haloW : (App.opts.lblHaloW == null ? 0.8 : App.opts.lblHaloW)}"> <small>mm</small></label></div>`, (t, el) => {
       const k = t.dataset.pl; if (!k) return;
       if (k === 'text') { App.opts.protLabelText = App.opts.protLabelText || {}; const v = t.value.trim(); if (!v || v === f.get('name')) delete App.opts.protLabelText[key]; else App.opts.protLabelText[key] = v; return; }
       App.opts.lblSt = App.opts.lblSt || {}; const s = App.opts.lblSt[key] = Object.assign({}, App.opts.lblSt[key]);
@@ -815,11 +836,11 @@
   // ========================================================== 5. 설정 패널 UI
   const EL_UI = [
     ['north', [['size', '크기(mm)', 'number'], ['buf', '흰색 버퍼(mm)', 'number']]],
-    ['scalebar', [['size', '축척바 크기(%)', 'number'], ['buf', '흰색 버퍼(mm)', 'number']]],
+    ['scalebar', [['size', '축척바 크기(%)', 'number'], ['buf', '안쪽 여백(mm)', 'number'], ['halo', '바깥 흰색 버퍼(mm)', 'number']]],
     ['table', [['font', '글자 크기(pt)', 'number'], ['size', '표 크기(%)', 'number']]],
-    ['legend', [['font', '글자 크기(pt)', 'number'], ['size', '범례 크기(%)', 'number'], ['titlePct', '제목 크기(%)', 'number'], ['cols', '열 수 (비우면 자동)', 'number'], ['buf', '흰색 버퍼(mm)', 'number'], ['all', '<span class="chk-txt">자료 없는 등급 표시<small class="sub-note">(생태자연도 및 국토환경성평가지도용)</small></span>', 'check']]],
+    ['legend', [['font', '글자 크기(pt)', 'number'], ['size', '범례 크기(%)', 'number'], ['titlePct', '제목 크기(%)', 'number'], ['cols', '열 수 (비우면 자동)', 'number'], ['buf', '안쪽 여백(mm)', 'number'], ['halo', '바깥 흰색 버퍼(mm)', 'number'], ['all', '<span class="chk-txt">자료 없는 등급 표시<small class="sub-note">(생태자연도 및 국토환경성평가지도용)</small></span>', 'check']]],
   ];
-  const EL_HINT = { table: ['도면 주제가 대상지역 설정도일 때만 나옵니다', '내용(거리·조사항목)은 대상지역 설정도 탭에서 바꿉니다'], scalebar: ['길이·글자 크기는 도면 크기와 화면 배율에 맞춰 자동', '축척바 크기(%)로 전체를 줄이거나 키움', '0.5km 미만은 0.1km 단위', '0.5km 이상은 0.5km 단위'] };
+  const EL_HINT = { table: ['도면 주제가 대상지역 설정도일 때만 나옵니다', '내용(거리·조사항목)은 대상지역 설정도 탭에서 바꿉니다'], scalebar: ['길이·글자 크기는 도면 크기와 화면 배율에 맞춰 자동', '축척바 크기(%)로 전체를 줄이거나 키움', '0.5km 미만은 0.1km 단위', '0.5km 이상은 0.5km 단위', '안쪽 여백: 검은 테두리 안쪽 흰 공간', '바깥 흰색 버퍼: 검은 테두리 바깥쪽 흰 띠 (0이면 없음)'] };
   // X(좌우)는 ◀ ▶, Y(위아래)는 ▲ ▼ 버튼으로 1mm씩 (Shift 누르면 10mm)
   function posRow(key, c) {
     const val = v => (v == null ? '' : v);

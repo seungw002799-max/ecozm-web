@@ -97,7 +97,7 @@
 
   const stCache = new Map();
   function lineStyle(lvl, s) {
-    const lk = App.admLook(), wk = (Number(App.opts.admWPct) || 100) / 100, hc = (App.styGet||((i,k,d)=>d))('adm', 'halo', '#ffffff'), hw = Number((App.styGet||((i,k,d)=>d))('adm', 'haloW', 0)) || 0, key = lvl + lk.color + s.toFixed(3) + '|' + wk + hc + hw;
+    const lk = App.admLook(), wk = (Number(App.opts.admWPct) || 100) / 100, hc = (App.styGet||((i,k,d)=>d))('adm', 'halo', '#ffffff'), hw = (Number((App.styGet||((i,k,d)=>d))('adm', 'haloW', 0)) || 0) * App.PX_PER_MM96, key = lvl + lk.color + s.toFixed(3) + '|' + wk + hc + hw;
     let st = stCache.get(key); if (st) return st;
     const w = lvl === 'sido' ? 2.4 : lvl === 'sigg' ? 1.6 : 0.9;
     const dash = lvl === 'sido' ? [12, 4, 2, 4] : lvl === 'sigg' ? [9, 3, 2, 3] : [2, 2.5];

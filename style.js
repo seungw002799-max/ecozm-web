@@ -43,23 +43,23 @@
       kinds.forEach(kid => {
         const p = (App.PROT || []).find(q => q.id === kid); if (!p) return; const id = 'p:' + kid;
         const lk = () => App.protLook(p);
-        const def = { lshow: true, lauto: true, lsize: 100, lhalo: App.opts.lblHalo || '#ffffff', lhaloW: App.opts.lblHaloW == null ? 3 : Number(App.opts.lblHaloW) };
+        const def = { lshow: true, lauto: true, lsize: 100, lhalo: App.opts.lblHalo || '#ffffff', lhaloW: App.opts.lblHaloW == null ? 0.8 : Number(App.opts.lblHaloW) };
         out.push({ id, name: lk().name, group: '레이어', fields: LINE.concat(LBL), color: () => lk().color,
           get: k => (LINE.includes(k) ? lk()[k] : k === 'lcolor' ? App.styGet(id, k, lk().color) : App.styGet(id, k, def[k])),
           set: (k, v) => { if (LINE.includes(k)) { App.opts.protCustom = App.opts.protCustom || {}; App.opts.protCustom[kid] = Object.assign({}, App.opts.protCustom[kid], { [k]: v }); } else S()[id] = Object.assign({}, raw(id), { [k]: v }); } });
       });
       if (App.src.pick.getFeatures().some(f => f.get('pk') === 'ring'))
         out.push(Object.assign({ id: 'pk:ring', name: '반경 원', group: '반경', fields: LINE.concat(['lshow', 'lcolor', 'lsize', 'lhalo', 'lhaloW']), badge: true, color: () => App.opts.ringColor || '#111111' },
-          optMap('pk:ring', { color: 'ringColor', width: 'ringW', halo: 'ringHalo', haloW: 'ringBuf' }, { color: '#111111', width: 1.8, dash: 'solid', halo: '#ffffff', haloW: 1.1, lshow: true, lcolor: '#111111', lsize: 100, lhalo: '#111111', lhaloW: 1.2 })));
+          optMap('pk:ring', { color: 'ringColor', width: 'ringW', halo: 'ringHalo', haloW: 'ringBuf' }, { color: '#111111', width: 1.8, dash: 'solid', halo: '#ffffff', haloW: 0.3, lshow: true, lcolor: '#111111', lsize: 100, lhalo: '#111111', lhaloW: 1.2 })));
       if (App.src.pick.getFeatures().some(f => f.get('pk') === 'region'))
         out.push(Object.assign({ id: 'pk:region', name: '선택 행정구역 경계', group: '반경', fields: LINE, color: () => App.opts.pickRegionColor || '#E91E63' },
-          optMap('pk:region', { color: 'pickRegionColor', width: 'regionW', halo: 'regionHalo', haloW: 'regionBuf' }, { color: '#E91E63', width: 2.2, dash: 'solid', halo: '#ffffff', haloW: 1.15 })));
+          optMap('pk:region', { color: 'pickRegionColor', width: 'regionW', halo: 'regionHalo', haloW: 'regionBuf' }, { color: '#E91E63', width: 2.2, dash: 'solid', halo: '#ffffff', haloW: 0.3 })));
     }
     if (th === 'target' || th === 'meas') {
       const t = App.opts.tgt || {};
       if (th === 'target' && App.src.target.getFeatures().some(f => f.get('tk') === 'ring'))
         out.push({ id: 'tg:ring', name: '거리 범위 선', group: '범위', fields: LINE.concat(['lshow', 'lcolor', 'lsize', 'lhalo', 'lhaloW']), badge: true, color: () => (App.opts.tgt || {}).ringColor || '#222222',
-          get: k => { const o = App.opts.tgt || {}; return k === 'color' ? (o.ringColor || '#222222') : k === 'width' ? (o.ringW || 1.8) : k === 'haloW' ? (o.ringBuf == null ? 0.9 : o.ringBuf) : App.styGet('tg:ring', k, { dash: 'solid', halo: '', lshow: true, lcolor: '#111111', lsize: 100, lhalo: '#111111', lhaloW: 1.1 }[k]); },
+          get: k => { const o = App.opts.tgt || {}; return k === 'color' ? (o.ringColor || '#222222') : k === 'width' ? (o.ringW || 1.8) : k === 'haloW' ? (o.ringBuf == null ? 0.25 : o.ringBuf) : App.styGet('tg:ring', k, { dash: 'solid', halo: '', lshow: true, lcolor: '#111111', lsize: 100, lhalo: '#111111', lhaloW: 1.1 }[k]); },
           set: (k, v) => { const o = App.opts.tgt = App.opts.tgt || {}; if (k === 'color') o.ringColor = v; else if (k === 'width') o.ringW = v; else if (k === 'haloW') o.ringBuf = v; else S()['tg:ring'] = Object.assign({}, raw('tg:ring'), { [k]: v }); } });
       const RIV = { river_nat: '국가하천', river_loc: '지방하천', river_small: '소하천' };
       [...new Set(App.src.target.getFeatures().filter(f => f.get('tk') === 'river').map(f => f.get('rid')))].forEach(rid => {
@@ -115,7 +115,7 @@
       if (has('color')) h += col('color', e.id.startsWith('ms:') ? '기호 색' : '색');
       if (has('width')) h += num('width', '두께', e.wunit === '%' ? 10 : 0.1, e.wunit || 'px', e.wunit === '%' ? 10 : 0.1);
       if (has('halo')) h += col('halo', (e.haloName || '버퍼') + ' 색');
-      if (has('haloW')) h += num('haloW', e.haloName ? '두께' : '버퍼', 0.1, 'px');
+      if (has('haloW')) h += e.haloName ? num('haloW', '두께', 0.1, 'px') : num('haloW', '버퍼', 0.05, 'mm');
       if (has('dash')) h += `<label class="pp-w">선 종류 <select data-sk="dash">${DASHES.map(d => `<option value="${d[0]}" ${g('dash') === d[0] ? 'selected' : ''}>${d[1]}</option>`).join('')}</select></label>`;
       h += '</div>';
     }
@@ -126,7 +126,7 @@
       h += col('lcolor', e.badge && has('lauto') ? '이름 바탕색' : '글자 색', auto);
       if (has('lauto')) h += `<label class="check pp-w"><input type="checkbox" data-sk="lauto" ${auto ? 'checked' : ''}> 레이어 색과 같게</label>`;
       h += col('lhalo', e.badge ? '상자 테두리 색' : '버퍼 색');
-      h += num('lhaloW', e.badge ? '테두리' : '버퍼', 0.1, e.lunit || 'px');
+      h += e.badge ? num('lhaloW', '테두리', 0.1, 'px') : num('lhaloW', '버퍼', 0.05, 'mm');
       h += '</div>';
     }
     h += `<div class="row sp-btns"><button type="button" class="btn small" data-sreset="1">이 항목 기본값으로</button></div>`;
@@ -169,5 +169,16 @@
     renderList(true);
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); init(); };
+  // 버퍼 단위를 mm 로 통일 (예전 px 값은 한 번만 mm 로 바꿔 저장)
+  function migrateBufMm() {
+    const o = App.opts; if (o.bufMm) return;
+    const F = App.PX_PER_MM96 || 3.7795, cv = v => (v == null || v === '' ? v : Math.round(Number(v) / F * 100) / 100);
+    ['lblHaloW', 'ringBuf', 'regionBuf'].forEach(k => { if (o[k] != null && o[k] !== '') o[k] = cv(o[k]); });
+    if (o.tgt && o.tgt.ringBuf != null) o.tgt.ringBuf = cv(o.tgt.ringBuf);
+    Object.values(o.protCustom || {}).forEach(c => { if (c && c.haloW != null && c.haloW !== '') c.haloW = cv(c.haloW); });
+    Object.values(o.lblSt || {}).forEach(c => { if (c && c.haloW != null && c.haloW !== '') c.haloW = cv(c.haloW); });
+    Object.entries(o.sty || {}).forEach(([id, c]) => { if (!c) return; if (!id.startsWith('ms:') && c.haloW != null && c.haloW !== '') c.haloW = cv(c.haloW); if (id.startsWith('p:') && c.lhaloW != null && c.lhaloW !== '') c.lhaloW = cv(c.lhaloW); });
+    o.bufMm = true; App.saveOpts();
+  }
+  App.init = async function () { await origInit.apply(this, arguments); try { migrateBufMm(); } catch (e) { console.error(e); } init(); };
 })();

@@ -461,6 +461,22 @@
   // ---------------------------------------------------- 표시 이름·크기·색 / 화살표 미세조정
   let styleSig = null;
   const openArr = new Set();   // 미세조정 칸이 열린 화살표
+  const arPos = {};            // 떠 있는 조정 창 위치 (화면 px)
+  // 떠 있는 설정 창(화살표 조정·도면 요소): 왼쪽 목록 안의 칸을 화면 위에 띄워서 씀 (입력 처리는 원래 목록과 같음)
+  const placeFloat = (el, x, y) => { el.hidden = false; el.style.left = '0px'; el.style.top = '0px'; const w = el.offsetWidth || 320, h = el.offsetHeight || 300; const L0 = Math.max(8, Math.min(x, innerWidth - w - 8)), T0 = Math.max(8, Math.min(y, innerHeight - h - 8)); el.style.left = L0 + 'px'; el.style.top = T0 + 'px'; return [L0, T0]; };
+  App.closeFloat = () => { document.querySelectorAll('.float-pop').forEach(p => { p.hidden = true; }); openArr.clear(); };
+  App.openArrowPanel = (k, x, y) => {
+    App.closeFloat(); buildStyleUI(true);
+    const pn = document.querySelector('#styleBox [data-apanel="' + CSS.escape(k) + '"]'); if (!pn) return false;
+    openArr.add(k); arPos[k] = placeFloat(pn, x, y); return true;
+  };
+  App.openElPanel = (key, x, y) => {
+    App.closeFloat();
+    const pn = document.querySelector('#elList [data-elbody="' + key + '"]'); if (!pn) return false;
+    placeFloat(pn, x, y); return true;
+  };
+  document.addEventListener('pointerdown', ev => { if (ev.target.closest && (ev.target.closest('.float-pop') || ev.target.closest('[data-aopen]') || ev.target.closest('[data-elcfg]'))) return; document.querySelectorAll('.float-pop').forEach(p => { if (!p.hidden) { p.hidden = true; } }); openArr.clear(); }, true);
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') App.closeFloat(); });
   function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
   function arrowFeats() { return App.src.arrows.getFeatures().filter(f => f.get('theme') === App.theme); }
   function slStep(id, ax, lbl, a, b, v) { return `<div class="stepper"><span class="lbl">${lbl}</span><button type="button" data-slid="${id}" data-slax="${ax}" data-step="-0.5">${a}</button><input type="number" step="0.5" data-slid="${id}" data-slax="${ax}" value="${Number(v) || 0}"><button type="button" data-slid="${id}" data-slax="${ax}" data-step="0.5">${b}</button></div>`; }
@@ -545,7 +561,8 @@
           h += `<div class="ar-row"><input type="checkbox" data-aon="${esc(k)}" ${f.get('on') !== false ? 'checked' : ''}>
             <span class="ar-name">${esc(nm)}</span><span class="ar-dist">${esc((f.get('label') || '').replace(/\s*이격$/, ''))}</span>
             <button type="button" class="btn small ar-adj${adjd ? ' on' : ''}" data-aopen="${esc(k)}">조정</button></div>
-            <div class="ar-panel el-body" data-apanel="${esc(k)}" ${openArr.has(k) ? '' : 'hidden'}>
+            <div class="ar-panel el-body float-pop" data-apanel="${esc(k)}" ${openArr.has(k) ? '' : 'hidden'} style="${arPos[k] ? 'left:' + arPos[k][0] + 'px;top:' + arPos[k][1] + 'px' : ''}">
+            <div class="fp-h full"><b>화살표 · ${esc(nm)}</b><button type="button" class="pp-x" data-aclose="${esc(k)}" title="닫기">×</button></div>
             <label class="field full"><span>글자</span><input type="text" data-ak="${esc(k)}" data-af="text" value="${esc(a.text || '')}" placeholder="${esc(f.get('label'))}"></label>
             <label class="field"><span>글자 크기(pt)</span><input type="number" step="0.5" min="4" data-ak="${esc(k)}" data-af="size" value="${a.size || ''}" placeholder="${App.opts.arrowPt || 10.5}"></label>
             <label class="field"><span>글자 버퍼(mm)</span><input type="number" step="0.05" min="0" data-ak="${esc(k)}" data-af="halo" value="${a.halo != null ? a.halo : ''}" placeholder="${App.opts.arrowHalo != null ? App.opts.arrowHalo : 1}"></label>
@@ -646,7 +663,8 @@
       const all = e.target.closest('[data-aall]');
       if (all) { const on = all.dataset.aall === '1'; arrowFeats().forEach(f => setArrowOn(f.get('key'), on)); box.querySelectorAll('[data-aon],[data-agrp]').forEach(c => { c.checked = on; c.indeterminate = false; }); return; }
       const op = e.target.closest('[data-aopen]');
-      if (op) { const k = op.dataset.aopen, pn = box.querySelector(`[data-apanel="${CSS.escape(k)}"]`); if (pn) { pn.hidden = !pn.hidden; if (pn.hidden) openArr.delete(k); else openArr.add(k); } return; }
+      if (op) { const r = op.getBoundingClientRect(); App.openArrowPanel(op.dataset.aopen, r.right + 8, r.top); return; }
+      const cl = e.target.closest('[data-aclose]'); if (cl) { App.closeFloat(); return; }
       if (e.target.closest('[data-aresetall]')) { if (confirm('모든 화살표의 조정값(위치·길이·글자 등)과 전체 값을 처음 상태로 되돌릴까요?')) { App.opts.arrowAdj = {}; App.opts.arrowPt = null; App.opts.arrowHalo = null; App.opts.arrowLineHalo = null; changed(); buildStyleUI(true); } return; }
       const b = e.target.closest('[data-areset]'); if (!b) return;
       if (App.opts.arrowAdj) delete App.opts.arrowAdj[b.dataset.areset];
@@ -751,6 +769,8 @@
     // 명칭 두 번 누르기: 글자 바꾸기 (비우면 원래 이름)
     paper.addEventListener('dblclick', e => {
       if (!active) return;
+      { const [mx, my] = mmFromEvent(e), k = hit(mx, my); if (k && EL_UI.some(x => x[0] === k)) { e.stopPropagation(); e.preventDefault(); App.openElPanel(k, e.clientX + 14, e.clientY); return; } }   // 방위표·축척바·범례·표: 설정 창
+      { let ak = null; map.forEachFeatureAtPixel(map.getEventPixel(e), f => { if (!ak && f.get('key') && f.get('theme')) ak = f.get('key'); }, { hitTolerance: 6 }); if (ak) { e.stopPropagation(); e.preventDefault(); App.openArrowPanel(ak, e.clientX + 14, e.clientY); return; } }   // 최근접 거리 화살표: 조정 창
       const lf = labelHit(e);
       if (!lf) {   // 레이어(면·선)를 두 번 누르면 레이어 속성 창
         // 모든 레이어에서 설정 가능한 도형을 찾음: 점 > 선 > 면, 면끼리는 가장 작은 것 (예: 단위유역 안의 하천)
@@ -861,7 +881,7 @@
       const main = fields.filter(f => f[2] !== 'check').map(one).join('');
       const checks = fields.filter(f => f[2] === 'check').map(one).join('');     // 체크박스는 맨 아래
       const hint = EL_HINT[key] ? `<ul class="bullets full">${EL_HINT[key].map(t => `<li>${t}</li>`).join('')}</ul>` : '';
-      return `<details class="el-box" data-elkey="${key}"><summary><input type="checkbox" data-el="${key}" data-f="show" ${c.show ? 'checked' : ''}> ${EL_NAMES[key]}</summary><div class="el-body">${hint}${main}${posRow(key, c)}${checks}</div></details>`;
+      return `<div class="el-box" data-elkey="${key}"><div class="el-sum"><label class="check"><input type="checkbox" data-el="${key}" data-f="show" ${c.show ? 'checked' : ''}> ${EL_NAMES[key]}</label><button type="button" class="btn small" data-elcfg="${key}">설정</button></div><div class="el-body float-pop" data-elbody="${key}" hidden><div class="fp-h full"><b>${EL_NAMES[key]}</b><button type="button" class="pp-x" data-elclose="1" title="닫기">×</button></div>${hint}${main}${posRow(key, c)}${checks}</div></div>`;
     }).join('');
   }
   // 위치 버튼: 누르고 있으면 계속 이동
@@ -875,7 +895,7 @@
       const { W, H } = dims(), b = boxes[key] || { w: 0, h: 0 };
       const lim = ax === 'x' ? W - b.w : H - b.h;
       c[ax] = Math.round(Math.max(0, Math.min(lim, cur + d)) * 10) / 10;
-      const inp = $(`#elList input[data-el="${key}"][data-f="${ax}"]`); if (inp) inp.value = c[ax];
+      document.querySelectorAll(`#elList input[data-el="${key}"][data-f="${ax}"]`).forEach(inp => { inp.value = c[ax]; });
       redraw();
     };
     $('#elList').addEventListener('pointerdown', e => {
@@ -913,6 +933,7 @@
     $('#dpiSel').addEventListener('change', e => { L.dpi = Number(e.target.value); saveLayout(); });
     $('#frameChk').addEventListener('change', e => { L.frame = e.target.checked; saveLayout(); redraw(); });
 
+    $('#elList').addEventListener('click', e => { const b = e.target.closest('[data-elcfg]'); if (b) { const r = b.getBoundingClientRect(); App.openElPanel(b.dataset.elcfg, r.right + 8, r.top); return; } if (e.target.closest('[data-elclose]')) App.closeFloat(); });
     $('#elList').addEventListener('input', e => {
       const t = e.target, key = t.dataset.el, f = t.dataset.f;
       if (!key || !f) return;

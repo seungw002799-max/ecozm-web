@@ -677,3 +677,7 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .sec-fold > summary h2::after { content: ' ▸'; color: #889; font-size: 12px; }
 .sec-fold[open] > summary h2::after { content: ' ▾'; }
 .sec-fold > summary small { font-weight: 400; color: #889; font-size: 11px; }
+.float-pop { width: 360px; box-sizing: border-box; overflow-x: hidden; }
+.float-pop .pos-row { flex-wrap: wrap; gap: 6px; }
+.float-pop .stepper { min-width: 0; flex: 1 1 140px; }
+.float-pop .stepper input { min-width: 0; width: 100%; }

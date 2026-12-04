@@ -173,7 +173,7 @@
     const o = M(), box = $('#measInputs');
     box.innerHTML = o.cats.map((c, ci) => { const a = ent(c), n = cnt(c);
       return `<div class="mi-cat"><div class="mi-head"><span class="mi-sym" style="--c:${esc(c.color)}" data-shape="${esc(c.shape)}"></span><b>${esc(c.k)}</b><span class="mi-pre">${esc(c.pre)}</span>
-        <label class="mi-cnt">개수 <input type="number" min="0" max="200" step="1" data-mcnt="${ci}" value="${n}"></label>
+        <label class="mi-cnt">개수 <input type="text" inputmode="numeric" maxlength="3" class="mi-cnt-in" data-mcnt="${ci}" value="${n}"></label>
         ${ci > 0 ? `<button type="button" class="btn small" data-mcopy="${ci}" title="바로 위 항목의 주소·명칭을 그대로 복사">위와 같게</button>` : ''}<button type="button" class="btn small mi-del" data-mcdel="${ci}" title="항목 빼기">×</button></div>
         ${Array.from({ length: n }, (_, i) => { const e = a[i]; const st = !e.addr.trim() ? '' : e.ll ? (e.how === '직접 지정' ? '<span class="mi-st ok">직접</span>' : '<span class="mi-st ok">찾음</span>') : (e.how === '실패' ? '<span class="mi-st bad">못 찾음</span>' : '<span class="mi-st">대기</span>');
           const pk = pickRow && pickRow[0] === ci && pickRow[1] === i;
@@ -193,9 +193,9 @@
     box.addEventListener('input', e => {
       const t = e.target;
       if (t.dataset.mcnt != null) {   // 개수: 입력 중에는 칸만 늘리고, 다시 그린 뒤에도 커서를 개수 칸에 그대로 둠 (두 자리 숫자도 끊김 없이)
-        if (t.value === '') return;
-        const ci = +t.dataset.mcnt, c = o.cats[ci]; o.cnt[c.k] = Math.max(0, Math.min(200, Math.round(Number(t.value)) || 0)); ent(c); App.saveOpts();
-        clearTimeout(box._t); box._t = setTimeout(() => { const pan = document.getElementById('panel'), st = pan ? pan.scrollTop : 0; const had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.mcnt === String(ci); renderInputs(); saveAll(); if (pan) pan.scrollTop = st; if (had) { const ni = box.querySelector('[data-mcnt="' + ci + '"]'); if (ni) ni.focus(); } }, 600); return;
+        const dig = t.value.replace(/[^0-9]/g, ''); if (dig !== t.value) t.value = dig; if (dig === '') return;
+        const ci = +t.dataset.mcnt, c = o.cats[ci]; o.cnt[c.k] = Math.max(0, Math.min(200, Number(dig) || 0)); ent(c); App.saveOpts();
+        clearTimeout(box._t); box._t = setTimeout(() => { const pan = document.getElementById('panel'), st = pan ? pan.scrollTop : 0; const had = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.mcnt === String(ci); renderInputs(); saveAll(); if (pan) pan.scrollTop = st; if (had) { const ni = box.querySelector('[data-mcnt="' + ci + '"]'); if (ni) { ni.focus(); const L = ni.value.length; try { ni.setSelectionRange(L, L); } catch (e2) { /* 무시 */ } } } }, 600); return;
       }
       if (t.dataset.mf && t.tagName === 'INPUT') { const c = o.cats[+t.dataset.mci], en = ent(c)[+t.dataset.mi]; en[t.dataset.mf] = t.value; if (t.dataset.mf === 'addr') { en.ll = null; en.how = ''; } App.saveOpts(); clearTimeout(box._d); box._d = setTimeout(saveAll, 500); }
     });

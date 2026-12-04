@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>도면 출력 관련</title>
 <link rel="stylesheet" href="vendor/ol.css">
-<link rel="stylesheet" href="app.css?v=20261204c">
+<link rel="stylesheet" href="app.css?v=20261204d">
 </head>
 <body>
 <header class="topbar">
@@ -160,6 +160,15 @@
         <div id="protMsg" class="progress" hidden></div>
         <div id="protTable" class="prot-result" hidden></div>
         <div id="protStyleBox" class="style-box prot-style" hidden></div>
+      </section>
+      <section class="card-section" data-mode="work" id="slideSection">
+        <h2>산사태위험지도 <small>(산림청, 1~5등급)</small></h2>
+        <div class="src-note">출처 : 산림청 산사태위험지도 (한국에스리 공개 이미지 서비스) <span class="tag">실시간</span></div>
+        <div class="slide-row"><label class="check"><input type="checkbox" id="slideShow"> 지도에 표시</label><label class="unit-input slide-op"><span class="lbl">투명도</span><input type="number" id="slideOp" min="0" max="100" step="5" value="70"><span class="unit">%</span></label></div>
+        <div class="row"><button id="btnSlide" class="btn wide" type="button">사업지구·검토 반경 안 등급별 면적</button></div>
+        <div id="slideMsg" class="progress" hidden></div>
+        <div id="slideResult"></div>
+        <ul class="bullets"><li>접경지역은 자료가 없습니다</li><li>정보 제공용 자료로 법적 효력은 없습니다</li></ul>
       </section>
       <div id="protLayoutSlot" class="layout-slot"></div>
     </div>
@@ -439,15 +448,15 @@
 <script src="vendor/proj4.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jsts.min.js"></script>
-<script src="cad.js?v=20261204c"></script>
-<script src="backend.js?v=20261204c"></script>
-<script src="app.js?v=20261204c"></script>
-<script src="ecvam.js?v=20261204c"></script>
-<script src="prot.js?v=20261204c"></script> <script src="target.js?v=20261204c"></script> <script src="meas.js?v=20261204c"></script> <script src="lc.js?v=20261204c"></script> <script src="flow.js?v=20261204c"></script> <script src="style.js?v=20261204c"></script> <script src="eia.js?v=20261204c"></script>
-  <script src="admin2.js?v=20261204c"></script>
-  <script src="measure.js?v=20261204c"></script>
-  <script src="pick.js?v=20261204c"></script>
-  <script src="project.js?v=20261204c"></script>
-<script src="app2.js?v=20261204c"></script>
+<script src="cad.js?v=20261204d"></script>
+<script src="backend.js?v=20261204d"></script>
+<script src="app.js?v=20261204d"></script>
+<script src="ecvam.js?v=20261204d"></script>
+<script src="prot.js?v=20261204d"></script> <script src="target.js?v=20261204d"></script> <script src="meas.js?v=20261204d"></script> <script src="lc.js?v=20261204d"></script> <script src="flow.js?v=20261204d"></script> <script src="style.js?v=20261204d"></script> <script src="eia.js?v=20261204d"></script> <script src="landslide.js?v=20261204d"></script>
+  <script src="admin2.js?v=20261204d"></script>
+  <script src="measure.js?v=20261204d"></script>
+  <script src="pick.js?v=20261204d"></script>
+  <script src="project.js?v=20261204d"></script>
+<script src="app2.js?v=20261204d"></script>
 </body>
 </html>

@@ -210,6 +210,7 @@
       const hide = App.opts.legendHide || {};   // 범례에서 뺄 항목 (도면 출력 > 표시 이름·크기·색)
       // 도면(사업지구 등)은 범례에 넣지 않고 지도 위 글자로 표시
       (App.theme === 'prot' && App.protLegend ? App.protLegend() : []).filter(p => !hide['p:' + p.id]).forEach(p => { const lk = App.protLook(p); rows.push({ t: lk.name, prot: Object.assign({}, p, { color: lk.color, dash: lk.dash }) }); });
+      if (App.theme === 'prot' && App.slideLegend && !hide['slide']) App.slideLegend().forEach(r => rows.push(r));   // 산사태위험지도 등급
       if (App.theme === 'meas' && App.measLegend) App.measLegend().forEach(r => rows.push(r));
     if (App.theme === 'lc' && App.lcLegend) App.lcLegend().forEach(r => rows.push(r));
     if ((App.theme === 'target' || App.theme === 'meas') && App.targetLegend) App.targetLegend().filter(r => !hide['t:' + r.t]).forEach(r => rows.push({ t: r.t, prot: { color: r.color, dash: 'solid', id: 't' } }));

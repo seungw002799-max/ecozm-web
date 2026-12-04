@@ -385,6 +385,7 @@ App.createLayerSet = function (getScale, live) {
     style: f => siteStyleFull(f, getScale()),
   });
   set.ecvam = new ol.layer.Tile({ zIndex: 2.5, visible: false });   // 국토환경성평가지도 (ecvam.js)
+  set.slide = new ol.layer.Image({ zIndex: 2.55, visible: false });   // 산사태위험지도 (landslide.js)
   set.prot = new ol.layer.VectorImage({ imageRatio: 1.5,
     source: App.src.prot, zIndex: 3.5,
     style: f => (App.protStyle ? App.protStyle(f, getScale(), set) : null),
@@ -418,7 +419,7 @@ App.createLayerSet = function (getScale, live) {
     source: App.src.arrows, zIndex: 6, declutter: false,
     style: (f, res) => (f.get('theme') === App.theme && f.get('on') !== false ? arrowStyle(f, getScale(), res) : null),
   });
-  set.layers = [set.base, set.label, set.lc, set.ecvam, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
+  set.layers = [set.base, set.label, set.lc, set.ecvam, set.slide, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
   set.errors = 0;
   set.refresh = function (over) {
     const o = Object.assign({}, App.opts, over || {});
@@ -432,6 +433,7 @@ App.createLayerSet = function (getScale, live) {
     const ev = App.theme === 'ecvam' && !!App.ecvamSource;
     if (ev) { const src = App.ecvamSource(); if (set.ecvam.getSource() !== src) set.ecvam.setSource(src); }
     set.ecvam.setVisible(ev);
+    { const sv = App.theme === 'prot' && !!o.slideShow && !!App.slideMakeSource; if (sv && !set.slide.getSource()) set.slide.setSource(App.slideMakeSource()); set.slide.setVisible(sv); set.slide.setOpacity(o.slideOp == null ? 0.7 : Number(o.slideOp)); }
     set.lc.setVisible(App.theme === 'lc');
     set.lc.setOpacity(o.opLC == null ? 0.8 : Number(o.opLC));
     set.ecvam.setOpacity(o.opE == null ? 0.7 : Number(o.opE));

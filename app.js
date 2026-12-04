@@ -943,6 +943,7 @@ const TAB_NAMES = { ecvam: '국토환경성평가', eco: '생태자연도', prot
 function guardTiles() {   // 숨겨진 지도(크기 0)에서 늦게 도착한 타일이 오류를 내지 않게 함
   (App.liveSets || []).forEach(s => { const m = s.base && s.base.getMapInternal && s.base.getMapInternal(); const q = m && m.tileQueue_; if (!q || q.__g) return; const pf = q.priorityFunction_; q.priorityFunction_ = e => (m.frameState_ ? pf(e) : Infinity); q.__g = 1; });
 }
+setInterval(() => { try { guardTiles(); } catch (e) { /* 무시 */ } }, 1500);   // 출력용 지도가 나중에 만들어져도 숨은 지도 타일 오류를 막음
 function switchTab(name) {
   App.lastSub = App.lastSub || {}; try { guardTiles(); } catch (e) {}
   if (TAB_GROUPS[name]) name = App.lastSub[name] || TAB_GROUPS[name][0];

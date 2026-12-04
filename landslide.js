@@ -9,7 +9,9 @@
   const RULE = JSON.stringify({ rasterFunction: 'Colormap', rasterFunctionArguments: { Colormap: GR.map(g => [g[0]].concat(rgb(g[2]))) }, variableName: 'Raster' });
   const $ = s => document.querySelector(s);
   App.SLIDE_GRADES = GR;
-  App.slideMakeSource = () => new ol.source.ImageArcGISRest({ url: URL, crossOrigin: 'anonymous', ratio: 1, params: { renderingRule: RULE, format: 'png32', transparent: true, interpolation: 'RSP_NearestNeighbor' } });
+  // 이 서버는 변수 이름 대소문자를 가려서(bbox 등 소문자만 인식) 요청 주소의 변수 이름을 소문자로 바꿔 보냄
+  App.slideMakeSource = () => new ol.source.ImageArcGISRest({ url: URL, crossOrigin: 'anonymous', ratio: 1, params: { renderingRule: RULE, interpolation: 'RSP_NearestNeighbor' },
+    imageLoadFunction: (img, src) => { img.getImage().src = src.replace(/([?&])([A-Za-z]+)=/g, (m, s, k) => s + (k === 'renderingRule' ? k : k.toLowerCase()) + '=').replace('format=PNG32', 'format=png32'); } });
   App.slideLegend = () => (App.opts.slideShow ? GR.map(g => ({ t: '산사태위험 ' + g[1], ecolor: g[2] })) : []);
 
   // jsts 도형(EPSG:5186) → Esri 다각형 (바깥 고리 시계 방향, 구멍 반시계)

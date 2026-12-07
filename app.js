@@ -560,14 +560,28 @@ function catStyleBox(sel0, key, lsKey) {
       <select data-f="cat">${CATS.map(c => `<option value="${c}">${c}</option>`).join('')}</select>
       <input type="color" data-f="color" title="색">
       <input type="number" data-f="width" min="0.5" max="12" step="0.5" title="굵기">
-      <select data-f="dash" title="선 종류"><option value="solid">실선</option><option value="dashed">파선</option><option value="dotted">점선</option></select></div>`;
+      <select data-f="dash" title="선 종류"><option value="solid">실선</option><option value="dashed">파선</option><option value="dotted">점선</option></select></div>
+    <div class="cat-row cat-buf"><span class="lbl">버퍼</span>
+      <select data-f="halo" title="선 바깥 테두리"><option value="">없음</option><option value="#ffffff">흰색</option><option value="#000000">검은색</option></select>
+      <label class="unit-input"><input type="number" data-f="haloW" min="0" max="5" step="0.1" title="버퍼 두께(한쪽, mm)"><span class="unit">mm</span></label></div>`;
   const sel = $('[data-f="cat"]', box);
-  const fill = () => { const s = App[key][sel.value]; $('[data-f="color"]', box).value = s.color; $('[data-f="width"]', box).value = s.width; $('[data-f="dash"]', box).value = s.dash; };
+  // 버퍼(선 바깥 흰색·검은색 테두리): 출력의 '레이어·문자 스타일 > 도면' 버퍼와 같은 값 (App.opts.sty['site:구분'])
+  const bufGet = (cat, k, d) => { const o = ((App.opts.sty || {})['site:' + cat]) || {}; return o[k] == null || o[k] === '' ? d : o[k]; };
+  const bufSet = (cat, patch) => { App.opts.sty = App.opts.sty || {}; App.opts.sty['site:' + cat] = Object.assign({}, App.opts.sty['site:' + cat], patch); App.saveOpts(); };
+  const fill = () => { const s = App[key][sel.value]; $('[data-f="color"]', box).value = s.color; $('[data-f="width"]', box).value = s.width; $('[data-f="dash"]', box).value = s.dash;
+    const hw = Number(bufGet(sel.value, 'haloW', 0)) || 0, hc = String(bufGet(sel.value, 'halo', '#ffffff')).toLowerCase();
+    $('[data-f="halo"]', box).value = hw > 0 ? (hc === '#000000' ? '#000000' : '#ffffff') : ''; const wi = $('[data-f="haloW"]', box); wi.value = hw > 0 ? hw : ''; wi.disabled = !(hw > 0); };
   fill();
   box.addEventListener('input', e => {
     const f = e.target.dataset.f;
     if (f === 'cat') return fill();
     if (!f) return;
+    if (f === 'halo' || f === 'haloW') {
+      const cat = sel.value, hs = $('[data-f="halo"]', box), wi = $('[data-f="haloW"]', box);
+      if (f === 'halo') { if (!hs.value) { bufSet(cat, { haloW: 0 }); wi.value = ''; wi.disabled = true; } else { const w = Number(wi.value) > 0 ? Number(wi.value) : 0.5; bufSet(cat, { halo: hs.value, haloW: w }); wi.value = w; wi.disabled = false; } }
+      else { const w = Math.max(0, Number(wi.value) || 0); bufSet(cat, { halo: hs.value || '#ffffff', haloW: w }); }
+      App.liveSets.forEach(s => s.sites.changed()); if (App.styRender) App.styRender(true); if (App.layout && App.layout.redraw) App.layout.redraw(); App.emit(); return;
+    }
     App[key][sel.value][f] = f === 'width' ? (Number(e.target.value) || 1) : e.target.value;
     localStorage.setItem(lsKey, JSON.stringify(App[key]));
     App.liveSets.forEach(s => s.sites.changed());

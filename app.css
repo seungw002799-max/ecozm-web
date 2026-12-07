@@ -693,3 +693,7 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .sl-tbl td { padding: 4px; border-bottom: 1px solid #eef0f4; }
 .sl-tbl td.num { text-align: right; white-space: nowrap; }
 .sl-sw { display: inline-block; width: 12px; height: 12px; border: 1px solid #889; margin-right: 6px; vertical-align: -2px; }
+
+.cat-buf { margin-top: 4px; align-items: center; }
+.cat-buf .lbl { font-size: 12px; color: #556; min-width: 30px; }
+.cat-buf .unit-input { margin: 0; width: 110px; }

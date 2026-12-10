@@ -338,6 +338,18 @@
     return [m, m];
   }
 
+  // ---------------------------------------------------- 글씨 (지도 고정 상태에서 추가, 용지 위치에 고정, 주제별로 따로 저장)
+  function ptexts() { const o = App.opts.ptexts = App.opts.ptexts || {}; return (o[App.theme] = o[App.theme] || []); }
+  App.ptexts = ptexts;
+  function buildPText(ctx, t) {
+    const pt = Math.max(2, Number(t.pt) || 12), lh = pt * PT * 1.25, hw = t.halo ? Math.max(0, Number(t.haloW) || 0) : 0;
+    const lines = String(t.t || '').split('\n'); let w = 0; lines.forEach(l => { w = Math.max(w, textW(ctx, l || ' ', pt)); });
+    return { w: w + 2 * hw, h: lines.length * lh + 2 * hw, draw(x, y) {
+      ctx.save(); setFont(ctx, pt); ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+      lines.forEach((l, i) => { const yy = y + hw + i * lh + pt * PT * 0.12; if (hw > 0) { ctx.lineWidth = hw * 2; ctx.strokeStyle = t.halo; ctx.strokeText(l, x + hw, yy); } ctx.fillStyle = t.color || '#000000'; ctx.fillText(l, x + hw, yy); });
+      ctx.restore(); } };
+  }
+
   /* 미리보기와 내보내기가 공용으로 쓰는 단 하나의 오버레이 그리기 함수.
    * ctx: 대상 캔버스 컨텍스트, pxPerMm: 용지 mm 당 캔버스 픽셀, opts: {L,W,H,mapRect,preview,write,selected}
    * 반환: 요소별 bbox(mm) */
@@ -370,11 +382,15 @@
       boxes[key] = { x, y, w: b.w, h: b.h };
     });
     Z_ORDER.forEach(key => { if (built[key]) built[key].draw(boxes[key].x, boxes[key].y); });
+    ptexts().forEach(t => { if (!String(t.t || '').trim()) return; const b = buildPText(ctx, t);
+      const x = Math.max(0, Math.min(Number(t.x) || 0, W - b.w)), y = Math.max(0, Math.min(Number(t.y) || 0, H - b.h));
+      b.draw(x, y); boxes['t:' + t.id] = { x, y, w: b.w, h: b.h }; });
     if (opts.preview && opts.selected && boxes[opts.selected]) {
       const b = boxes[opts.selected];
       ctx.save();
       ctx.setLineDash([1.5, 1]); ctx.lineWidth = 0.3; ctx.strokeStyle = '#0b6e69';
       ctx.strokeRect(b.x - 0.5, b.y - 0.5, b.w + 1, b.h + 1);
+      if (String(opts.selected).startsWith('t:')) { ctx.setLineDash([]); ctx.fillStyle = '#0b6e69'; ctx.fillRect(b.x + b.w - 0.6, b.y + b.h - 0.6, 2.2, 2.2); }   // 글씨 크기 조절 손잡이
       ctx.restore();
     }
     ctx.restore();
@@ -443,7 +459,7 @@
     redraw();
   }
   // 지도 고정: 켜면 미리보기 지도 이동·확대가 막힘 (요소·명칭·화살표는 계속 옮길 수 있음)
-  function applyLock() { if (map) map.getInteractions().forEach(i => i.setActive(!L.locked)); const c = $('#lockChk'); if (c) c.checked = !!L.locked; const b = $('#btnFit'); if (b) b.disabled = !!L.locked; }
+  function applyLock() { if (map) map.getInteractions().forEach(i => i.setActive(!L.locked)); const c = $('#lockChk'); if (c) c.checked = !!L.locked; const b = $('#btnFit'); if (b) b.disabled = !!L.locked; const at = $('#btnAddText'); if (at) { at.disabled = !L.locked; at.title = L.locked ? '' : '지도 고정을 켜면 추가할 수 있습니다'; } }
   App.layoutApplyLock = applyLock;
   function fitToSites() {
     if (L.locked) { App.toast('지도 고정 중입니다. 고정을 풀면 옮길 수 있습니다.', 'warn'); return; }
@@ -695,6 +711,7 @@
     });
   }
   function hit(mx, my) {
+    const tl = ptexts(); for (let i = tl.length - 1; i >= 0; i--) { const b = boxes['t:' + tl[i].id]; if (b && mx >= b.x - 0.5 && mx <= b.x + b.w + 1.6 && my >= b.y - 0.5 && my <= b.y + b.h + 1.6) return 't:' + tl[i].id; }
     for (let i = Z_ORDER.length - 1; i >= 0; i--) {
       const k = Z_ORDER[i], b = boxes[k];
       if (b && mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) return k;
@@ -741,8 +758,9 @@
         if (selected) { selected = null; redraw(); } return;
       }
       e.stopPropagation(); e.preventDefault();
-      selected = k;
       const b = boxes[k];
+      if (k.startsWith('t:') && selected === k && mx >= b.x + b.w - 1 && my >= b.y + b.h - 1) { const t = ptexts().find(q => 't:' + q.id === k); drag = { k, resize: t, pt0: Number(t.pt) || 12, w0: b.w, h0: b.h, x0: b.x, y0: b.y }; redraw(); return; }
+      selected = k;
       drag = { k, dx: mx - b.x, dy: my - b.y };
       redraw();
     }, true);
@@ -756,21 +774,25 @@
       }
       if (drag) {
         const { W, H } = dims(); const [mx, my] = mmFromEvent(e); const b = boxes[drag.k]; if (!b) return;
-        const c = L.els[drag.k];
+        if (drag.resize) { const f = Math.max((mx - drag.x0) / drag.w0, (my - drag.y0) / drag.h0, 0.1); drag.resize.pt = Math.round(Math.max(3, Math.min(200, drag.pt0 * f)) * 2) / 2; App.saveOpts(); redraw(); e.preventDefault(); return; }
+        const c = drag.k.startsWith('t:') ? ptexts().find(q => 't:' + q.id === drag.k) : L.els[drag.k]; if (!c) return;
         c.x = Math.round(Math.max(0, Math.min(W - b.w, mx - drag.dx)) * 10) / 10;
         c.y = Math.round(Math.max(0, Math.min(H - b.h, my - drag.dy)) * 10) / 10;
         redraw();
         e.preventDefault();
       } else if (active && e.target && paper.contains(e.target)) {
         const [mx, my] = mmFromEvent(e);
+        { const hk = hit(mx, my), hb = hk && boxes[hk]; if (hk && hk.startsWith('t:') && hk === selected && mx >= hb.x + hb.w - 1 && my >= hb.y + hb.h - 1) { paper.style.cursor = 'nwse-resize'; return; } }
         paper.style.cursor = (hit(mx, my) || labelHit(e) || (App.flowHit && App.flowHit(map, map.getEventPixel(e), ppm) != null)) ? 'move' : '';
       }
     });
-    window.addEventListener('pointerup', () => { if (drag && drag.flow !== undefined && App.flowDone) App.flowDone(); drag = null; });
+    window.addEventListener('pointerup', () => { if (drag && drag.flow !== undefined && App.flowDone) App.flowDone(); if (drag && drag.k && drag.k.startsWith('t:')) App.saveOpts(); drag = null; });
+    // 선택한 글씨: Delete 키로 지우기
+    document.addEventListener('keydown', e => { if (!active || !selected || !String(selected).startsWith('t:') || (e.key !== 'Delete')) return; const a = document.activeElement; if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return; delPText(selected.slice(2)); });
     // 명칭 두 번 누르기: 글자 바꾸기 (비우면 원래 이름)
     paper.addEventListener('dblclick', e => {
       if (!active) return;
-      { const [mx, my] = mmFromEvent(e), k = hit(mx, my); if (k && EL_UI.some(x => x[0] === k)) { e.stopPropagation(); e.preventDefault(); App.openElPanel(k, e.clientX + 14, e.clientY); return; } }   // 방위표·축척바·범례·표: 설정 창
+      { const [mx, my] = mmFromEvent(e), k = hit(mx, my); if (k && k.startsWith('t:')) { e.stopPropagation(); e.preventDefault(); textPopup(k.slice(2), e.clientX, e.clientY); return; } if (k && EL_UI.some(x => x[0] === k)) { e.stopPropagation(); e.preventDefault(); App.openElPanel(k, e.clientX + 14, e.clientY); return; } }   // 방위표·축척바·범례·표: 설정 창
       { let ak = null; map.forEachFeatureAtPixel(map.getEventPixel(e), f => { if (!ak && f.get('key') && f.get('theme')) ak = f.get('key'); }, { hitTolerance: 6 }); if (ak) { e.stopPropagation(); e.preventDefault(); App.openArrowPanel(ak, e.clientX + 14, e.clientY); return; } }   // 최근접 거리 화살표: 조정 창
       const lf = labelHit(e);
       if (!lf) {   // 레이어(면·선)를 두 번 누르면 레이어 속성 창
@@ -853,6 +875,35 @@
     });
   }
   App.layerPopup = layerPopup;
+  // 글씨 설정 창: 글자·크기·색·버퍼·삭제
+  function delPText(id) { const tl = ptexts(), i = tl.findIndex(q => String(q.id) === String(id)); if (i < 0) return; tl.splice(i, 1); if (selected === 't:' + id) selected = null; const pp = document.getElementById('propPop'); if (pp) pp.hidden = true; App.saveOpts(); redraw(); }
+  function textPopup(id, x, y) {
+    const t = ptexts().find(q => String(q.id) === String(id)); if (!t) return;
+    const hv = !t.halo || !(Number(t.haloW) > 0) ? '' : (String(t.halo).toLowerCase() === '#000000' ? '#000000' : '#ffffff');
+    popup(x, y, '글씨', `<label class="pp-w">글자 <textarea data-tx="t" rows="2">${esc(t.t)}</textarea></label>
+      <div class="pp-g"><label>크기 <input type="number" data-tx="pt" min="3" max="200" step="0.5" value="${t.pt}"> pt</label>
+      <label>글자 색 <input type="color" data-tx="color" value="${t.color || '#000000'}"></label>
+      <label>버퍼 <select data-tx="halo"><option value="">없음</option><option value="#ffffff" ${hv === '#ffffff' ? 'selected' : ''}>흰색</option><option value="#000000" ${hv === '#000000' ? 'selected' : ''}>검은색</option></select></label>
+      <label>버퍼 두께 <input type="number" data-tx="haloW" min="0" max="5" step="0.1" value="${hv ? t.haloW : ''}" ${hv ? '' : 'disabled'}> <small>mm</small></label></div>
+      <div class="pp-note">끌어서 옮기기 · 선택 후 오른쪽 아래 손잡이를 끌면 크기 조절 · Delete 키로 삭제 · 줄바꿈은 Enter</div>
+      <div class="row"><button type="button" class="btn small" data-txdel="1">글씨 삭제</button></div>`, (el, box) => {
+      const k = el.dataset.tx; if (!k) return;
+      if (k === 'halo') { const wi = box.querySelector('[data-tx=haloW]'); if (!el.value) { t.halo = ''; wi.disabled = true; } else { t.halo = el.value; if (!(Number(t.haloW) > 0)) t.haloW = 0.5; wi.value = t.haloW; wi.disabled = false; } return; }
+      if (k === 'pt' || k === 'haloW') { const v = Number(el.value); if (isFinite(v) && v > 0) t[k] = v; else if (k === 'haloW') t[k] = 0; return; }
+      t[k] = el.value;
+    });
+    const pp = document.getElementById('propPop'); pp.querySelector('[data-txdel]').onclick = () => delPText(id);
+    selected = 't:' + id; redraw();
+  }
+  function addPText() {
+    if (!L.locked) { App.toast('먼저 "지도 고정"을 켜세요. 글씨는 지도 고정 상태에서 추가합니다.', 'warn'); return; }
+    const mr = mapRectMm(), id = Date.now().toString(36);
+    const t = { id, t: '글씨', pt: 12, color: '#000000', halo: '#ffffff', haloW: 0.5, x: Math.round((mr.x + mr.w / 2 - 6) * 10) / 10, y: Math.round((mr.y + mr.h / 2 - 3) * 10) / 10 };
+    ptexts().push(t); App.saveOpts(); selected = 't:' + id; redraw();
+    const b = boxes['t:' + id], r = overlay.getBoundingClientRect();
+    textPopup(id, r.left + (b ? b.x + b.w : mr.x + mr.w / 2) * ppm, r.top + (b ? b.y : mr.y + mr.h / 2) * ppm);
+    const ta = document.querySelector('#propPop [data-tx=t]'); if (ta) { ta.focus(); ta.select(); }
+  }
 
   // ========================================================== 5. 설정 패널 UI
   const EL_UI = [
@@ -921,6 +972,7 @@
     $('#layoutTheme').addEventListener('change', e => { App.setTheme(e.target.value); L.els.areatext.x = null; L.els.areatext.y = null; if (App.theme === 'target' && App.targetRefresh) App.targetRefresh(); layoutPaper(); });
     $('#btnFit').addEventListener('click', fitToSites);
     $('#lockChk').addEventListener('change', e => { L.locked = e.target.checked; saveLayout(); applyLock(); });
+    { const bt = $('#btnAddText'); if (bt) bt.addEventListener('click', addPText); }
 
     const onPaper = () => {
       L.pw = Math.max(30, Number($('#paperW').value) || 297);

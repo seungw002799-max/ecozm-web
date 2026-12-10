@@ -698,3 +698,7 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .cat-buf .lbl { font-size: 12px; color: #556; }
 .cat-buf .unit-input { margin: 0; width: 100%; }
 .cat-buf .unit-input input { width: 100%; min-width: 0; }
+
+/* 글씨 설정 창 */
+#propPop textarea[data-tx] { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; min-height: 40px; }
+#btnAddText { margin-left: auto; }

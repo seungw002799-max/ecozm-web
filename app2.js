@@ -16,7 +16,7 @@
       scale: 5000, center: null,          // scale: 내부 계산용(화면 확대/축소로 자동 결정, 입력란 없음)
       els: {
         north: { show: true, x: null, y: null, size: 18, buf: 0.8 },
-        scalebar: { show: true, x: null, y: null, buf: 2.4, size: 100 },
+        scalebar: { show: true, x: null, y: null, buf: 2.4, size: 100, fontPct: 100, line: 0.35 },
         legend: { show: true, x: null, y: null, font: 9, size: 100, buf: 2.2, all: false },
         areatext: { show: false, x: null, y: null, font: 9 }, table: { show: true, x: null, y: null, font: 8, size: 100 },   // 대상지역 설정도: 평가대상지역 표
    // 하단 표기: 사용 안 함
@@ -160,7 +160,9 @@
       // 글자·막대 크기는 용지 크기에 비례해 자동 (A4 기준 9pt, 막대 4mm)
       const z = Math.max(0.3, (Number(cIn.size) || 100) / 100);         // 축척바 크기(%)
       const k = Math.min(env.W, env.H) / 210 * z;
-      const c = { len: 'auto', div: 2, h: Math.max(1, 4 * k), font: Math.min(28, Math.max(4, 11 * k)) };
+      const fz = Math.max(0.3, (Number(cIn.fontPct) || 100) / 100);    // 글자 크기(%)
+      const c = { len: 'auto', div: 2, h: Math.max(1, 4 * k), font: Math.min(28, Math.max(4, 11 * k)) * fz };
+      const bl = cIn.line == null || cIn.line === '' ? 0.35 : Math.max(0, Number(cIn.line) || 0);   // 바깥 검은 테두리 두께(mm)
       const bf = Number(cIn.buf);
       const N = env.N, fmm = c.font * PT, pad = isFinite(bf) && cIn.buf !== null && cIn.buf !== '' ? Math.max(0.3, bf) : 2.4 * Math.max(0.7, k), gap = 1.2 * Math.max(0.7, k);
       const maxKm = env.mapRect.w * N / 1e6 * z;
@@ -181,7 +183,7 @@
         draw(x, y) {
           ctx.save();
           ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h);
-          ctx.lineWidth = 0.35; ctx.strokeStyle = '#000'; ctx.strokeRect(x, y, w, h);
+          if (bl > 0) { ctx.lineWidth = bl; ctx.strokeStyle = '#000'; ctx.strokeRect(x + bl / 2, y + bl / 2, w - bl, h - bl); }
           const x0 = x + left, y0 = y + pad + fmm * 1.25 + gap, rh = bh / 2;
           ctx.lineWidth = 0.25; ctx.lineJoin = 'miter';
           for (let i = 0; i < d; i++) {
@@ -344,9 +346,13 @@
   function buildPText(ctx, t) {
     const pt = Math.max(2, Number(t.pt) || 12), lh = pt * PT * 1.25, hw = t.halo ? Math.max(0, Number(t.haloW) || 0) : 0;
     const lines = String(t.t || '').split('\n'); let w = 0; lines.forEach(l => { w = Math.max(w, textW(ctx, l || ' ', pt)); });
-    return { w: w + 2 * hw, h: lines.length * lh + 2 * hw, draw(x, y) {
-      ctx.save(); setFont(ctx, pt); ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
-      lines.forEach((l, i) => { const yy = y + hw + i * lh + pt * PT * 0.12; if (hw > 0) { ctx.lineWidth = hw * 2; ctx.strokeStyle = t.halo; ctx.strokeText(l, x + hw, yy); } ctx.fillStyle = t.color || '#000000'; ctx.fillText(l, x + hw, yy); });
+    // 회전(도, 시계 방향): 글씨 가운데를 기준으로 돌림. 상자(w,h)는 돌린 글씨를 감싸는 크기
+    const iw = w + 2 * hw, ih = lines.length * lh + 2 * hw, rad = (Number(t.rot) || 0) * Math.PI / 180, cs = Math.abs(Math.cos(rad)), sn = Math.abs(Math.sin(rad));
+    const bw = iw * cs + ih * sn, bh = iw * sn + ih * cs;
+    return { w: bw, h: bh, draw(x, y) {
+      ctx.save(); ctx.translate(x + bw / 2, y + bh / 2); if (rad) ctx.rotate(rad); ctx.translate(-iw / 2, -ih / 2);
+      setFont(ctx, pt); ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+      lines.forEach((l, i) => { const yy = hw + i * lh + pt * PT * 0.12; if (hw > 0) { ctx.lineWidth = hw * 2; ctx.strokeStyle = t.halo; ctx.strokeText(l, hw, yy); } ctx.fillStyle = t.color || '#000000'; ctx.fillText(l, hw, yy); });
       ctx.restore(); } };
   }
 
@@ -759,7 +765,7 @@
       }
       e.stopPropagation(); e.preventDefault();
       const b = boxes[k];
-      if (k.startsWith('t:') && selected === k && mx >= b.x + b.w - 1 && my >= b.y + b.h - 1) { const t = ptexts().find(q => 't:' + q.id === k); drag = { k, resize: t, pt0: Number(t.pt) || 12, w0: b.w, h0: b.h, x0: b.x, y0: b.y }; redraw(); return; }
+      if (k.startsWith('t:') && selected === k && mx >= b.x + b.w - 1 && my >= b.y + b.h - 1) { const t = ptexts().find(q => 't:' + q.id === k); drag = { k, resize: t, pt0: Number(t.pt) || 12, cx: b.x + b.w / 2, cy: b.y + b.h / 2, d0: Math.max(0.5, Math.hypot(mx - b.x - b.w / 2, my - b.y - b.h / 2)) }; redraw(); return; }
       selected = k;
       drag = { k, dx: mx - b.x, dy: my - b.y };
       redraw();
@@ -774,7 +780,7 @@
       }
       if (drag) {
         const { W, H } = dims(); const [mx, my] = mmFromEvent(e); const b = boxes[drag.k]; if (!b) return;
-        if (drag.resize) { const f = Math.max((mx - drag.x0) / drag.w0, (my - drag.y0) / drag.h0, 0.1); drag.resize.pt = Math.round(Math.max(3, Math.min(200, drag.pt0 * f)) * 2) / 2; App.saveOpts(); redraw(); e.preventDefault(); return; }
+        if (drag.resize) { const f = Math.max(0.1, Math.hypot(mx - drag.cx, my - drag.cy) / drag.d0); drag.resize.pt = Math.round(Math.max(3, Math.min(200, drag.pt0 * f)) * 2) / 2; App.saveOpts(); redraw(); e.preventDefault(); return; }
         const c = drag.k.startsWith('t:') ? ptexts().find(q => 't:' + q.id === drag.k) : L.els[drag.k]; if (!c) return;
         c.x = Math.round(Math.max(0, Math.min(W - b.w, mx - drag.dx)) * 10) / 10;
         c.y = Math.round(Math.max(0, Math.min(H - b.h, my - drag.dy)) * 10) / 10;
@@ -805,7 +811,7 @@
       e.stopPropagation(); e.preventDefault();
       if (lf.get('siteId') != null) {   // 도면 명칭 글자 바꾸기
         const s = App.sites.find(x => x.id === lf.get('siteId')); if (!s) return;
-        popup(e.clientX, e.clientY, '도면 명칭 · ' + esc(s.category), '<label class="pp-w">글자 <input type="text" data-sn="text" value="' + esc(s.labelText || '') + '" placeholder="' + esc(s.category) + '"></label><div class="pp-note">비우면 구분 이름 · 크기·색·버퍼는 레이어·문자 스타일 &gt; ' + esc(s.category) + ' (도면)</div>', t => { if (t.dataset.sn !== 'text') return; const v = t.value.trim(); s.labelText = v && v !== s.category ? v : ''; App.liveSets.forEach(x => x.changed()); });
+        sitePopup(s, e.clientX, e.clientY);
         return;
       }
       if (lf.get('pk') === 'ring') { ringPopup(lf, e.clientX, e.clientY); return; }
@@ -875,6 +881,34 @@
     });
   }
   App.layerPopup = layerPopup;
+  // 도면 명칭(사업지구 등) 설정 창: 글자·크기·색·버퍼. 크기·색·버퍼는 구분별 값 (레이어·문자 스타일 > ○○ (도면)과 같은 값)
+  function sitePopup(s, x, y) {
+    const cat = s.category, id = 'site:' + cat, o = App.opts.siteLabel || {};
+    const cur = () => ((App.opts.sty || {})[id]) || {};
+    const g = (k, d) => { const v = cur()[k]; return v == null || v === '' ? d : v; };
+    const base = (Number(o.pt) || 14) * ((Number(o.scale) || 100) / 100);
+    const ptNow = Math.round(base * (Number(g('lsize', 100)) || 100) / 100 * 10) / 10;
+    const lc = App.catStyleFor(cat).color, auto = g('lauto', true) !== false;
+    const hw = Number(g('lhaloW', o.buf == null || o.buf === '' ? 0.8 : o.buf)) || 0;
+    const set1 = patch => { App.opts.sty = App.opts.sty || {}; App.opts.sty[id] = Object.assign({}, App.opts.sty[id], patch); if (App.styRender) try { App.styRender(true); } catch (e) {} };
+    popup(x, y, '도면 명칭 · ' + esc(cat), `<div class="tx-pop"><label class="check"><input type="checkbox" data-sn="show" ${g('lshow', o.show !== false) === false ? '' : 'checked'}> 명칭 표시</label>
+      <label class="pp-w">글자 <input type="text" data-sn="text" value="${esc(s.labelText || '')}" placeholder="${esc(cat)}"></label>
+      <div class="pp-g"><label>크기 <input type="number" data-sn="pt" min="3" max="100" step="0.5" value="${ptNow}"> pt</label>
+      <label>글자 색 <input type="color" data-sn="color" value="${auto ? lc : g('lcolor', lc)}" ${auto ? 'disabled' : ''}></label>
+      <label class="check pp-w"><input type="checkbox" data-sn="auto" ${auto ? 'checked' : ''}> 선 색과 같게</label>
+      <label>버퍼 색 <input type="color" data-sn="halo" value="${g('lhalo', '#ffffff')}"></label>
+      <label>버퍼 <input type="number" data-sn="haloW" min="0" max="5" step="0.1" value="${hw}"> <small>mm</small></label></div>
+      <div class="pp-note">글자를 비우면 구분 이름 · 크기·색·버퍼는 ${esc(cat)} 전체에 적용</div></div>`, (t, el) => {
+      const k = t.dataset.sn; if (!k) return;
+      if (k === 'text') { const v = t.value.trim(); s.labelText = v && v !== cat ? v : ''; return; }
+      if (k === 'show') return set1({ lshow: t.checked });
+      if (k === 'pt') { const v = Number(t.value); if (isFinite(v) && v > 0) set1({ lsize: Math.round(v / base * 1000) / 10 }); return; }
+      if (k === 'auto') { el.querySelector('[data-sn=color]').disabled = t.checked; return set1(t.checked ? { lauto: true } : { lauto: false, lcolor: el.querySelector('[data-sn=color]').value }); }
+      if (k === 'color') return set1({ lcolor: t.value, lauto: false });
+      if (k === 'halo') return set1({ lhalo: t.value });
+      if (k === 'haloW') return set1({ lhaloW: Math.max(0, Number(t.value) || 0) });
+    });
+  }
   // 글씨 설정 창: 글자·크기·색·버퍼·삭제
   function delPText(id) { const tl = ptexts(), i = tl.findIndex(q => String(q.id) === String(id)); if (i < 0) return; tl.splice(i, 1); if (selected === 't:' + id) selected = null; const pp = document.getElementById('propPop'); if (pp) pp.hidden = true; App.saveOpts(); redraw(); }
   function textPopup(id, x, y) {
@@ -883,16 +917,20 @@
     popup(x, y, '글씨', `<div class="tx-pop"><label class="pp-w">글자 <textarea data-tx="t" rows="2">${esc(t.t)}</textarea></label>
       <div class="pp-g"><label>크기 <input type="number" data-tx="pt" min="3" max="200" step="0.5" value="${t.pt}"> pt</label>
       <label>글자 색 <input type="color" data-tx="color" value="${t.color || '#000000'}"></label>
+      <label>회전 <input type="number" data-tx="rot" min="-180" max="180" step="1" value="${Number(t.rot) || 0}"> °</label>
+      <span class="tx-rot"><button type="button" class="btn small" data-txrot="-90">-90°</button><button type="button" class="btn small" data-txrot="0">0°</button><button type="button" class="btn small" data-txrot="90">+90°</button></span>
       <label>버퍼 <select data-tx="halo"><option value="">없음</option><option value="#ffffff" ${hv === '#ffffff' ? 'selected' : ''}>흰색</option><option value="#000000" ${hv === '#000000' ? 'selected' : ''}>검은색</option></select></label>
       <label>버퍼 두께 <input type="number" data-tx="haloW" min="0" max="5" step="0.1" value="${hv ? t.haloW : ''}" ${hv ? '' : 'disabled'}> <small>mm</small></label></div>
-      <div class="pp-note">끌어서 옮기기 · 선택 후 오른쪽 아래 손잡이를 끌면 크기 조절 · Delete 키로 삭제 · 줄바꿈은 Enter</div>
+      <div class="pp-note">끌어서 옮기기 · 선택 후 오른쪽 아래 손잡이를 끌면 크기 조절 · 회전은 시계 방향(+) · Delete 키로 삭제 · 줄바꿈은 Enter</div>
       <div class="row"><button type="button" class="btn small" data-txdel="1">글씨 삭제</button></div></div>`, (el, box) => {
       const k = el.dataset.tx; if (!k) return;
       if (k === 'halo') { const wi = box.querySelector('[data-tx=haloW]'); if (!el.value) { t.halo = ''; wi.disabled = true; } else { t.halo = el.value; if (!(Number(t.haloW) > 0)) t.haloW = 0.5; wi.value = t.haloW; wi.disabled = false; } return; }
+      if (k === 'rot') { const v = Number(el.value); t.rot = isFinite(v) ? ((v + 540) % 360) - 180 : 0; return; }
       if (k === 'pt' || k === 'haloW') { const v = Number(el.value); if (isFinite(v) && v > 0) t[k] = v; else if (k === 'haloW') t[k] = 0; return; }
       t[k] = el.value;
     });
     const pp = document.getElementById('propPop'); pp.querySelector('[data-txdel]').onclick = () => delPText(id);
+    pp.querySelectorAll('[data-txrot]').forEach(bt => { bt.onclick = () => { const d = Number(bt.dataset.txrot); t.rot = d === 0 ? 0 : (((Number(t.rot) || 0) + d + 540) % 360) - 180; pp.querySelector('[data-tx=rot]').value = t.rot; App.saveOpts(); redraw(); }; });
     selected = 't:' + id; redraw();
   }
   function addPText() {
@@ -908,11 +946,11 @@
   // ========================================================== 5. 설정 패널 UI
   const EL_UI = [
     ['north', [['size', '크기(mm)', 'number'], ['buf', '흰색 버퍼(mm)', 'number']]],
-    ['scalebar', [['size', '축척바 크기(%)', 'number'], ['buf', '안쪽 여백(mm)', 'number'], ['halo', '바깥 흰색 버퍼(mm)', 'number']]],
+    ['scalebar', [['size', '축척바 크기(%)', 'number'], ['fontPct', '글자 크기(%)', 'number'], ['line', '바깥 검은 테두리(mm)', 'number'], ['buf', '안쪽 여백(mm)', 'number'], ['halo', '바깥 흰색 버퍼(mm)', 'number']]],
     ['table', [['font', '글자 크기(pt)', 'number'], ['size', '표 크기(%)', 'number']]],
     ['legend', [['font', '글자 크기(pt)', 'number'], ['size', '범례 크기(%)', 'number'], ['titlePct', '제목 크기(%)', 'number'], ['cols', '열 수 (비우면 자동)', 'number'], ['buf', '안쪽 여백(mm)', 'number'], ['halo', '바깥 흰색 버퍼(mm)', 'number'], ['all', '<span class="chk-txt">자료 없는 등급 표시<small class="sub-note">(생태자연도 및 국토환경성평가지도용)</small></span>', 'check']]],
   ];
-  const EL_HINT = { table: ['도면 주제가 대상지역 설정도일 때만 나옵니다', '내용(거리·조사항목)은 대상지역 설정도 탭에서 바꿉니다'], scalebar: ['길이·글자 크기는 도면 크기와 화면 배율에 맞춰 자동', '축척바 크기(%)로 전체를 줄이거나 키움', '0.5km 미만은 0.1km 단위', '0.5km 이상은 0.5km 단위', '안쪽 여백: 검은 테두리 안쪽 흰 공간', '바깥 흰색 버퍼: 검은 테두리 바깥쪽 흰 띠 (0이면 없음)'] };
+  const EL_HINT = { table: ['도면 주제가 대상지역 설정도일 때만 나옵니다', '내용(거리·조사항목)은 대상지역 설정도 탭에서 바꿉니다'], scalebar: ['길이·글자 크기는 도면 크기와 화면 배율에 맞춰 자동', '축척바 크기(%)로 전체를 줄이거나 키움', '0.5km 미만은 0.1km 단위', '0.5km 이상은 0.5km 단위', '글자 크기(%): 숫자·km 글자만 키우거나 줄임 (기본 100)', '바깥 검은 테두리: 기본 0.35mm, 0이면 없음', '안쪽 여백: 검은 테두리 안쪽 흰 공간', '바깥 흰색 버퍼: 검은 테두리 바깥쪽 흰 띠 (0이면 없음)'] };
   // X(좌우)는 ◀ ▶, Y(위아래)는 ▲ ▼ 버튼으로 1mm씩 (Shift 누르면 10mm)
   function posRow(key, c) {
     const val = v => (v == null ? '' : v);

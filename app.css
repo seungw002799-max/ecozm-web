@@ -707,3 +707,4 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .tx-pop .pp-w { display: block; }
 .tx-pop textarea { display: block; margin-top: 3px; }
 .tx-pop .pp-g input[type=number] { width: 56px; }
+.tx-rot { display: flex; gap: 4px; align-items: center; }

@@ -12,7 +12,7 @@
 
   function defaults() {
     return {
-      pw: 297, ph: 210, margin: 10, dpi: 200, frame: true,
+      pw: 297, ph: 210, margin: 10, dpi: 300, dpi300: true, frame: true,   // dpi300: 기본 해상도를 300으로 바꾼 표시 (한 번만 300으로 맞춤)
       scale: 5000, center: null,          // scale: 내부 계산용(화면 확대/축소로 자동 결정, 입력란 없음)
       els: {
         north: { show: true, x: null, y: null, size: 18, buf: 0.8 },
@@ -34,6 +34,7 @@
       L = Object.assign(d, { pw: s.pw, ph: s.ph, margin: s.margin, dpi: s.dpi, frame: s.frame, scale: s.scale, center: s.center, locked: !!s.locked }, { els });
       ['pw', 'ph', 'margin', 'dpi', 'scale'].forEach(k => { if (!isFinite(Number(L[k])) || L[k] === null) L[k] = d[k]; });
       L.els.areatext.show = false;
+      if (!s.dpi300) L.dpi = 300;   // 2026-12-10: 기본 해상도 300dpi로 변경 (이전 저장값도 한 번 300으로)
     } catch (e) { L = defaults(); }
   }
   let saveTimer = null;

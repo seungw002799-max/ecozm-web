@@ -1064,6 +1064,7 @@
     div.style.cssText = `position:absolute;left:-20000px;top:0;width:${sw}px;height:${sh}px;`;
     document.body.appendChild(div);
     const eset = App.createLayerSet(() => 1, false);
+    eset.hiTile = pr > 1.2 ? Math.pow(2, Math.max(1, Math.round(Math.log2(pr)))) : 1;   // 영상지도: 출력 해상도에 맞춰 더 자세한 타일 (확대돼서 흐려지는 것 방지)
     eset.refresh({ proxy });
     const center = (map && map.getView().getCenter()) || L.center;
     const res = (L.scale / 1000 / effPpm) / ol.proj.getPointResolution('EPSG:3857', 1, center, 'm');

@@ -350,9 +350,11 @@ function siteStyle(cat, s, op) {
   });
 }
 
-function tileSource(layer, ext, proxy) {
+// hf: 출력(JPEG·PDF)에서 영상 타일을 한두 단계 더 자세한 것으로 받기 위한 배율 (2 = 타일 칸을 128px로 잡아 한 단계 위 타일 사용)
+function tileSource(layer, ext, proxy, hf) {
   const key = App.cfg.vworldKey;
   const url = proxy ? `/tile/vworld/${layer}/{z}/{y}/{x}.${ext}` : `https://api.vworld.kr/req/wmts/1.0.0/${key}/${layer}/{z}/{y}/{x}.${ext}`;
+  if (hf > 1) return new ol.source.XYZ({ url, crossOrigin: 'anonymous', tileGrid: ol.tilegrid.createXYZ({ tileSize: Math.round(256 / hf), minZoom: 6, maxZoom: 19 }) });
   return new ol.source.XYZ({ url, minZoom: 6, maxZoom: 19, crossOrigin: 'anonymous' });
 }
 
@@ -441,7 +443,7 @@ App.createLayerSet = function (getScale, live) {
     set.inside.setOpacity(1);   // 내부는 스타일에서 등급별로 투명도 적용
     set.sites.setOpacity(o.opS == null ? 1 : Number(o.opS));
     set.base.setOpacity(o.opB == null ? 1 : Number(o.opB));   // 배경지도 투명도   // 올린 도면(경계선) 투명도
-    const key = [o.basemap, o.proxy ? 1 : 0, App.cfg.vworldKey || ''].join('|');
+    const key = [o.basemap, o.proxy ? 1 : 0, App.cfg.vworldKey || '', set.hiTile || 1].join('|');
     if (key !== set.baseKey) {
       set.baseKey = key;
       const hasKey = !!App.cfg.vworldKey;
@@ -450,8 +452,8 @@ App.createLayerSet = function (getScale, live) {
         if (!hasKey) { b = new ol.source.OSM(); }
         else if (o.basemap === 'base') b = tileSource('Base', 'png', o.proxy);
         else if (o.basemap === 'white') b = tileSource('white', 'png', o.proxy);   // 브이월드 백지도 (상호·시설 글자 없음)
-        else if (o.basemap === 'sat') b = tileSource('Satellite', 'jpeg', o.proxy);
-        else if (o.basemap === 'hybrid') { b = tileSource('Satellite', 'jpeg', o.proxy); l = tileSource('Hybrid', 'png', o.proxy); }
+        else if (o.basemap === 'sat') b = tileSource('Satellite', 'jpeg', o.proxy, set.hiTile);
+        else if (o.basemap === 'hybrid') { b = tileSource('Satellite', 'jpeg', o.proxy, set.hiTile); l = tileSource('Hybrid', 'png', o.proxy); }
         else if (o.basemap === 'gray') b = tileSource('gray', 'png', o.proxy);
       }
       set.errors = 0;

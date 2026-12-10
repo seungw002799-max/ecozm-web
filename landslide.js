@@ -34,6 +34,31 @@
       return cnt;
     } catch (e) { throw new Error(e.name === 'AbortError' ? '서버가 응답하지 않습니다 (시간 초과)' : e.message); } finally { clearTimeout(tm); }
   }
+  // 사업지구 안: 10m 격자 칸을 도형으로 만들어 경계와 정확히 잘라 면적 계산 (경계에 걸친 칸도 걸친 만큼 포함)
+  // 원자료 격자: EPSG:5181, 왼쪽 위 원점(X0,Y0), 10m. EPSG:5186 과는 북쪽 원점만 100,000m 다름
+  const X0 = -7279.2162346516125, Y0 = 570000.6190678641, CS = 10, DY = 100000;
+  async function exact(g) {
+    const e = g.getEnvelopeInternal();
+    const c0 = Math.floor((e.getMinX() - X0) / CS), c1 = Math.floor((e.getMaxX() - X0) / CS);
+    const r0 = Math.floor((Y0 - (e.getMaxY() - DY)) / CS), r1 = Math.floor((Y0 - (e.getMinY() - DY)) / CS);
+    const nc = c1 - c0 + 1, nr = r1 - r0 + 1; if (nc * nr > 2.5e6 || nc > 4000 || nr > 4000) return null;   // 너무 크면 격자 중심 방식으로
+    const bb = [X0 + c0 * CS, Y0 - (r1 + 1) * CS, X0 + (c1 + 1) * CS, Y0 - r0 * CS];
+    const u = URL + '/exportImage?f=image&format=png32&transparent=true&bbox=' + bb.join(',') + '&bboxSR=5181&imageSR=5181&size=' + nc + ',' + nr + '&interpolation=RSP_NearestNeighbor&renderingRule=' + encodeURIComponent(RULE);
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.src = u; await img.decode();
+    const cv = document.createElement('canvas'); cv.width = nc; cv.height = nr; const x = cv.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, nc, nr).data, cols = GR.map(q => rgb(q[2]));
+    const gf = new jsts.geom.GeometryFactory(), pg = jsts.geom.prep && jsts.geom.prep.PreparedGeometryFactory ? jsts.geom.prep.PreparedGeometryFactory.prepare(g) : null;
+    const out = [0, 0, 0, 0, 0];
+    for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+      const i = (r * nc + c) * 4; if (d[i + 3] < 128) continue;
+      let k = 0, be = 1e9; cols.forEach((q, j) => { const v = Math.abs(q[0] - d[i]) + Math.abs(q[1] - d[i + 1]) + Math.abs(q[2] - d[i + 2]); if (v < be) { be = v; k = j; } });
+      const xa = bb[0] + c * CS, yb = bb[3] - (r + 1) * CS + DY;
+      const cell = gf.toGeometry(new jsts.geom.Envelope(xa, xa + CS, yb, yb + CS));
+      if (pg ? !pg.intersects(cell) : !g.intersects(cell)) continue;
+      out[k] += (pg ? pg.containsProperly(cell) : g.contains(cell)) ? CS * CS : g.intersection(cell).getArea();
+    }
+    return out.map(a => a / (CS * CS));   // 칸 수 단위 (× 100㎡ = 면적)
+  }
   const fmtA = a => (a >= 1e6 ? (a / 1e6).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) + '㎢' : Math.round(a).toLocaleString('ko-KR') + '㎡');
   const pct = (a, b) => (b > 0 ? (a / b * 100).toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + '%' : '-');
   async function run() {
@@ -44,17 +69,17 @@
     const km = Math.max(0, Number(($('#protRadius') || {}).value) || App.opts.protRadius || 0);
     btn.disabled = true; msg.hidden = false; msg.className = 'progress'; msg.textContent = '사업지구 안 등급을 계산하는 중...';
     try {
-      const A = site.getArea(), c1 = await hist(site);
+      const A = site.getArea(); let c1 = null; try { c1 = await exact(site); } catch (e) { console.warn('exact', e); } const exactOk = !!c1; if (!c1) c1 = await hist(site);
       let c2 = null, ringA = 0;
       if (km > 0) { msg.textContent = '검토 반경 ' + km + 'km 안 등급을 계산하는 중...'; const buf = site.buffer(km * 1000, 16); ringA = buf.getArea(); c2 = await hist(buf); }
       const cellA = 100, sum1 = c1.reduce((a, b) => a + b, 0) * cellA, sum2 = c2 ? c2.reduce((a, b) => a + b, 0) * cellA : 0;
       const row = (lbl, col, a1, a2) => '<tr><td>' + (col ? '<span class="sl-sw" style="background:' + col + '"></span>' : '') + lbl + '</td><td class="num">' + fmtA(a1) + '</td><td class="num">' + pct(a1, A) + '</td>' + (c2 ? '<td class="num">' + fmtA(a2) + '</td><td class="num">' + pct(a2, ringA) + '</td>' : '') + '</tr>';
-      const top = c1.findIndex(v => v > 0);
+      const top = c1.findIndex(v => v > 0.005);
       out.innerHTML = '<div class="sl-sum">사업지구 안 가장 높은 위험등급: <b>' + (top < 0 ? '자료 없음 (산림 아님 또는 접경지역)' : GR[top][1]) + '</b></div>' +
         '<table class="sl-tbl"><thead><tr><th>등급</th><th colspan="2">사업지구 안</th>' + (c2 ? '<th colspan="2">반경 ' + km + 'km 안</th>' : '') + '</tr></thead><tbody>' +
         GR.map((g, i) => row(g[1], g[2], c1[i] * cellA, c2 ? c2[i] * cellA : 0)).join('') +
         row('자료 없음 (비산림 등)', '', Math.max(0, A - sum1), c2 ? Math.max(0, ringA - sum2) : 0) +
-        '</tbody></table><ul class="bullets"><li>면적은 10m 격자 수 × 100㎡ (경계 부근은 격자 단위 오차)</li><li>1·2등급은 산사태 발생 위험이 상대적으로 큰 지역</li></ul>';
+        '</tbody></table><ul class="bullets"><li>' + (exactOk ? '사업지구 안: 10m 격자를 경계로 정확히 잘라 계산 (경계에 걸친 칸도 걸친 면적만큼 포함)' : '사업지구 안: 격자 중심이 안에 든 칸 수 × 100㎡') + '</li>' + (c2 ? '<li>반경 안: 격자 중심이 안에 든 칸 수 × 100㎡</li>' : '') + '<li>1·2등급은 산사태 발생 위험이 상대적으로 큰 지역</li></ul>';
       msg.textContent = '완료';
     } catch (e) { msg.className = 'progress err'; msg.textContent = '계산 실패: ' + e.message; }
     finally { btn.disabled = false; }

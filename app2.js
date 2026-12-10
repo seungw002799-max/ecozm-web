@@ -1058,18 +1058,19 @@
     const dpi = Number(L.dpi) || 200, { W, H } = dims(), mr = mapRectMm();
     const pr = dpi / 96;
     const pxW = Math.round(W / 25.4 * dpi), pxH = Math.round(H / 25.4 * dpi);
-    const sw = Math.max(1, Math.round(mr.w * PX96)), sh = Math.max(1, Math.round(mr.h * PX96));   // 지도틀 CSS px
+    // 출력 지도는 pixelRatio 1 로, 용지 해상도 그대로의 크기에 그림 (선·글자 굵기는 배율 pr 로 키움). 배경 타일을 한 번만 늘이거나 줄여서 흐려짐을 줄임
+    const sw = Math.max(1, Math.round(mr.w * PX96 * pr)), sh = Math.max(1, Math.round(mr.h * PX96 * pr));   // 지도틀 px (출력 해상도)
     const effPpm = sw / mr.w;                                                                 // 반올림 반영한 실제 px/mm
     const div = document.createElement('div');
     div.style.cssText = `position:absolute;left:-20000px;top:0;width:${sw}px;height:${sh}px;`;
     document.body.appendChild(div);
-    const eset = App.createLayerSet(() => 1, false);
-    eset.hiTile = pr > 1.2 ? Math.pow(2, Math.max(1, Math.round(Math.log2(pr)))) : 1;   // 영상지도: 출력 해상도에 맞춰 더 자세한 타일 (확대돼서 흐려지는 것 방지)
+    const eset = App.createLayerSet(() => pr, false);
+    eset.expPr = pr;
     eset.refresh({ proxy });
     const center = (map && map.getView().getCenter()) || L.center;
     const res = (L.scale / 1000 / effPpm) / ol.proj.getPointResolution('EPSG:3857', 1, center, 'm');
     const emap = new ol.Map({
-      target: div, pixelRatio: pr, controls: [], interactions: [], layers: eset.layers,
+      target: div, pixelRatio: 1, controls: [], interactions: [], layers: eset.layers,
       view: new ol.View({ projection: 'EPSG:3857', center, resolution: res, constrainResolution: false, smoothResolutionConstraint: false, minResolution: 0.001, maxResolution: 500000, enableRotation: false }),
     });
     try {
@@ -1082,7 +1083,7 @@
       });
       // .ol-layer canvas 합성 (opacity / transform 반영)
       const mc = document.createElement('canvas');
-      mc.width = Math.round(sw * pr); mc.height = Math.round(sh * pr);
+      mc.width = sw; mc.height = sh;
       const mctx = mc.getContext('2d');
       Array.prototype.forEach.call(div.querySelectorAll('.ol-layer canvas'), cv => {
         if (cv.width <= 0) return;
@@ -1094,7 +1095,7 @@
         const tr = cv.style.transform;
         const mm = /^matrix\(([^)]*)\)$/.exec(tr || '');
         // OL 이 canvas 에 주는 CSS transform 은 CSS px 기준(1/pixelRatio 배율 포함)이므로 pixelRatio 만큼 곱해 장치 px 기준으로 변환
-        if (mm) CanvasRenderingContext2D.prototype.setTransform.apply(mctx, mm[1].split(',').map(Number).map(v => v * pr));
+        if (mm) CanvasRenderingContext2D.prototype.setTransform.apply(mctx, mm[1].split(',').map(Number));
         else mctx.setTransform(1, 0, 0, 1, 0, 0);
         mctx.drawImage(cv, 0, 0);
       });
@@ -1105,6 +1106,7 @@
       const ctx = out.getContext('2d');
       ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, pxW, pxH);
       const mx = Math.round(mr.x / 25.4 * dpi), my = Math.round(mr.y / 25.4 * dpi);
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(mc, mx, my, Math.round(mr.w / 25.4 * dpi), Math.round(mr.h / 25.4 * dpi));
       drawOverlay(ctx, dpi / 25.4, { L, W, H, mapRect: mr, preview: false, write: false });
       // 오염 검사 / 타일 오류 검사

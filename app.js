@@ -350,11 +350,11 @@ function siteStyle(cat, s, op) {
   });
 }
 
-// hf: 출력(JPEG·PDF)에서 영상 타일을 한두 단계 더 자세한 것으로 받기 위한 배율 (2 = 타일 칸을 128px로 잡아 한 단계 위 타일 사용)
-function tileSource(layer, ext, proxy, hf) {
+// 출력(JPEG·PDF)용: hf = 타일 한 장을 그릴 크기 배율(256/hf px), zdir = -1 이면 중간 배율에서 더 자세한 타일 선택
+function tileSource(layer, ext, proxy, hf, zdir) {
   const key = App.cfg.vworldKey;
   const url = proxy ? `/tile/vworld/${layer}/{z}/{y}/{x}.${ext}` : `https://api.vworld.kr/req/wmts/1.0.0/${key}/${layer}/{z}/{y}/{x}.${ext}`;
-  if (hf > 1) return new ol.source.XYZ({ url, crossOrigin: 'anonymous', tileGrid: ol.tilegrid.createXYZ({ tileSize: Math.round(256 / hf), minZoom: 6, maxZoom: 19 }) });
+  if (hf) return new ol.source.XYZ({ url, crossOrigin: 'anonymous', zDirection: zdir || 0, tileGrid: ol.tilegrid.createXYZ({ tileSize: Math.max(64, Math.round(256 / hf)), minZoom: 6, maxZoom: 19 }) });
   return new ol.source.XYZ({ url, minZoom: 6, maxZoom: 19, crossOrigin: 'anonymous' });
 }
 
@@ -443,18 +443,20 @@ App.createLayerSet = function (getScale, live) {
     set.inside.setOpacity(1);   // 내부는 스타일에서 등급별로 투명도 적용
     set.sites.setOpacity(o.opS == null ? 1 : Number(o.opS));
     set.base.setOpacity(o.opB == null ? 1 : Number(o.opB));   // 배경지도 투명도   // 올린 도면(경계선) 투명도
-    const key = [o.basemap, o.proxy ? 1 : 0, App.cfg.vworldKey || '', set.hiTile || 1].join('|');
+    const key = [o.basemap, o.proxy ? 1 : 0, App.cfg.vworldKey || '', set.expPr || 0].join('|');
     if (key !== set.baseKey) {
       set.baseKey = key;
       const hasKey = !!App.cfg.vworldKey;
       let b = null, l = null;
       if (o.basemap !== 'none') {
         if (!hasKey) { b = new ol.source.OSM(); }
-        else if (o.basemap === 'base') b = tileSource('Base', 'png', o.proxy);
-        else if (o.basemap === 'white') b = tileSource('white', 'png', o.proxy);   // 브이월드 백지도 (상호·시설 글자 없음)
-        else if (o.basemap === 'sat') b = tileSource('Satellite', 'jpeg', o.proxy, set.hiTile);
-        else if (o.basemap === 'hybrid') { b = tileSource('Satellite', 'jpeg', o.proxy, set.hiTile); l = tileSource('Hybrid', 'png', o.proxy); }
-        else if (o.basemap === 'gray') b = tileSource('gray', 'png', o.proxy);
+        // 출력(set.expPr = DPI/96): 영상은 원본 화소 그대로(더 자세한 타일), 글자가 든 지도는 화면과 같은 글자 크기가 되게 타일을 키워서 그림
+        const ep = set.expPr || 0, tf = ep ? 1 / ep : 0, sf = ep ? 1 : 0;
+        if (o.basemap === 'base') b = tileSource('Base', 'png', o.proxy, tf);
+        else if (o.basemap === 'white') b = tileSource('white', 'png', o.proxy, tf);   // 브이월드 백지도 (상호·시설 글자 없음)
+        else if (o.basemap === 'sat') b = tileSource('Satellite', 'jpeg', o.proxy, sf, -1);
+        else if (o.basemap === 'hybrid') { b = tileSource('Satellite', 'jpeg', o.proxy, sf, -1); l = tileSource('Hybrid', 'png', o.proxy, tf); }
+        else if (o.basemap === 'gray') b = tileSource('gray', 'png', o.proxy, tf);
       }
       set.errors = 0;
       [[set.base, b], [set.label, l]].forEach(([lyr, s]) => {

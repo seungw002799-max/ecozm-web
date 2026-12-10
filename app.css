@@ -702,3 +702,8 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 /* 글씨 설정 창 */
 #propPop textarea[data-tx] { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; min-height: 40px; }
 #btnAddText { margin-left: auto; }
+.tx-pop { min-width: 260px; }
+.tx-pop label { white-space: nowrap; }
+.tx-pop .pp-w { display: block; }
+.tx-pop textarea { display: block; margin-top: 3px; }
+.tx-pop .pp-g input[type=number] { width: 56px; }

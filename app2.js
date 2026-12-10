@@ -880,13 +880,13 @@
   function textPopup(id, x, y) {
     const t = ptexts().find(q => String(q.id) === String(id)); if (!t) return;
     const hv = !t.halo || !(Number(t.haloW) > 0) ? '' : (String(t.halo).toLowerCase() === '#000000' ? '#000000' : '#ffffff');
-    popup(x, y, '글씨', `<label class="pp-w">글자 <textarea data-tx="t" rows="2">${esc(t.t)}</textarea></label>
+    popup(x, y, '글씨', `<div class="tx-pop"><label class="pp-w">글자 <textarea data-tx="t" rows="2">${esc(t.t)}</textarea></label>
       <div class="pp-g"><label>크기 <input type="number" data-tx="pt" min="3" max="200" step="0.5" value="${t.pt}"> pt</label>
       <label>글자 색 <input type="color" data-tx="color" value="${t.color || '#000000'}"></label>
       <label>버퍼 <select data-tx="halo"><option value="">없음</option><option value="#ffffff" ${hv === '#ffffff' ? 'selected' : ''}>흰색</option><option value="#000000" ${hv === '#000000' ? 'selected' : ''}>검은색</option></select></label>
       <label>버퍼 두께 <input type="number" data-tx="haloW" min="0" max="5" step="0.1" value="${hv ? t.haloW : ''}" ${hv ? '' : 'disabled'}> <small>mm</small></label></div>
       <div class="pp-note">끌어서 옮기기 · 선택 후 오른쪽 아래 손잡이를 끌면 크기 조절 · Delete 키로 삭제 · 줄바꿈은 Enter</div>
-      <div class="row"><button type="button" class="btn small" data-txdel="1">글씨 삭제</button></div>`, (el, box) => {
+      <div class="row"><button type="button" class="btn small" data-txdel="1">글씨 삭제</button></div></div>`, (el, box) => {
       const k = el.dataset.tx; if (!k) return;
       if (k === 'halo') { const wi = box.querySelector('[data-tx=haloW]'); if (!el.value) { t.halo = ''; wi.disabled = true; } else { t.halo = el.value; if (!(Number(t.haloW) > 0)) t.haloW = 0.5; wi.value = t.haloW; wi.disabled = false; } return; }
       if (k === 'pt' || k === 'haloW') { const v = Number(el.value); if (isFinite(v) && v > 0) t[k] = v; else if (k === 'haloW') t[k] = 0; return; }

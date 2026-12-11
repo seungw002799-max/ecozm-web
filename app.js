@@ -421,7 +421,9 @@ App.createLayerSet = function (getScale, live) {
     source: App.src.arrows, zIndex: 6, declutter: false,
     style: (f, res) => (f.get('theme') === App.theme && f.get('on') !== false ? arrowStyle(f, getScale(), res) : null),
   });
-  if (App.terrainHook) App.terrainHook(set, getScale); else { set.terrain = new ol.layer.Image({ visible: false }); set.terrainCt = new ol.layer.Image({ visible: false }); }   // 지형 분석 (terrain.js)
+  set.terrain = new ol.layer.Image({ zIndex: 2.58, visible: false });   // 지형 분석 (terrain.js): 표고·경사 분석도
+  set.terrainCt = new ol.layer.Vector({ zIndex: 2.59, visible: false });   // 지형 분석: 등고선
+  if (App.terrainHook) App.terrainHook(set, getScale); else (App._terPending = App._terPending || []).push([set, getScale]);
   set.layers = [set.base, set.label, set.lc, set.terrain, set.terrainCt, set.ecvam, set.slide, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
   set.errors = 0;
   set.refresh = function (over) {

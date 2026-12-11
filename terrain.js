@@ -219,8 +219,11 @@
           const ly = f.layers[ln.layer]; if (!ly || !ly.on) continue;
           const c = ln.c; let prev = null, out = [];
           const flush = () => { if (out.length >= 4) ctLines.push({ layer: ln.layer, c: out, z: c[2] }); out = []; };
+          const thin = Math.min(1, cs / 4); let tx = NaN, ty = NaN;   // 너무 촘촘한 꼭짓점 솎기 (약 1m 간격, 5m 격자 결과에는 영향 없음)
           for (let i = 0; i < c.length; i += 3) {
             const z = c[i + 2]; if (!z) { zeroSkip++; prev = null; continue; }
+            if (i > 0 && i < c.length - 3 && Math.hypot(c[i] - tx, c[i + 1] - ty) < thin) continue;
+            tx = c[i]; ty = c[i + 1];
             const q = tf(c[i], c[i + 1]);
             if (prev) { const d = Math.hypot(q[0] - prev[0], q[1] - prev[1]); if (d > maxSeg && (inS(q[0], q[1]) || inS(prev[0], prev[1]))) { const n = Math.ceil(d / maxSeg); for (let k = 1; k < n; k++) { const t = k / n, x = prev[0] + (q[0] - prev[0]) * t, y = prev[1] + (q[1] - prev[1]) * t; if (inS(x, y)) push(x, y, prev[2] + (z - prev[2]) * t); } } }
             if (inS(q[0], q[1])) push(q[0], q[1], z);
@@ -366,9 +369,10 @@
   const ctStyle = (getScale) => (f) => { const sc = getScale ? getScale() : 1, idx = f.get('idx');
     return new ol.style.Style({ stroke: new ol.style.Stroke({ color: idx ? 'rgba(90,70,50,0.9)' : 'rgba(120,100,80,0.65)', width: (idx ? 0.9 : 0.45) * sc }) }); };
   // 레이어 세트에 지형 레이어 붙이기 (app.js createLayerSet 에서 부름)
+  // app.js 가 먼저 만든 레이어(set.terrain: Image, set.terrainCt: Vector)에 그림·잘라내기를 붙임. 이 파일보다 먼저 만들어진 지도는 대기 목록에서 처리
   App.terrainHook = function (set, getScale) {
-    set.terrain = new ol.layer.Image({ zIndex: 2.58, visible: false });
-    set.terrainCt = new ol.layer.Vector({ source: ctSrc, zIndex: 2.59, visible: false, style: ctStyle(getScale), extent: undefined });
+    if (set.__ter) return; set.__ter = true;
+    set.terrainCt.setSource(ctSrc); set.terrainCt.setStyle(ctStyle(getScale));
     const clipOn = e => { if (!state || !O().clip || !state.clip3857) return; const ctx = e.context, t = e.frameState.coordinateToPixelTransform; ctx.save(); ctx.beginPath();
       const polys = state.clip3857.getType() === 'Polygon' ? [state.clip3857.getCoordinates()] : state.clip3857.getCoordinates();
       polys.forEach(rings => rings.forEach(r => r.forEach((c, i) => { const px = ol.render.getRenderPixel(e, [t[0] * c[0] + t[2] * c[1] + t[4], t[1] * c[0] + t[3] * c[1] + t[5]]); if (i) ctx.lineTo(px[0], px[1]); else ctx.moveTo(px[0], px[1]); })));
@@ -376,7 +380,7 @@
     set.terrain.on('prerender', clipOn); set.terrain.on('postrender', e => { if (state && O().clip) e.context.restore(); });
   };
   App.terrainRefresh = function (set) {
-    if (!set.terrain) return;
+    if (!set.terrain || !set.__ter) return;
     const on = App.theme === 'terrain' && !!state, o = O();
     if (on) { const key = state.ver + '|' + o.view + '|' + (state.ec || []).map(c => c.lo).join(',') + '|' + o.sBreaks; if (key !== imgKey || !imgSrc) { imgSrc = makeImg(); imgKey = key; } if (set.terrain.getSource() !== imgSrc) set.terrain.setSource(imgSrc); }
     set.terrain.setVisible(on); set.terrain.setOpacity(Number(o.op) || 0.85);
@@ -423,6 +427,7 @@
     window.addEventListener('ecozm-sites', () => renderFiles());
   }
   App.terrainState = () => state;
+  (App._terPending || []).forEach(([s, g]) => App.terrainHook(s, g)); App._terPending = [];
   const origInit = App.init;
   App.init = async function () { const r = await origInit.apply(this, arguments); try { build(); } catch (e) { console.error(e); } return r; };
 })();

@@ -174,7 +174,7 @@
   // ------------------------------------------------------------ 계산
   function classesElev(lo, hi) {
     let it = Number(O().eInt);
-    if (!(it > 0)) { const R = Math.max(1, hi - lo); it = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(v => R / v <= 8) || 500; }
+    if (!(it > 0)) { const R = Math.max(1, hi - lo); it = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(v => R / v <= 4) || 500; }
     // 보고서 표처럼 양 끝은 열린 구간 (예: 20m 미만 / 20~25m / … / 40m 이상)
     const b0 = Math.floor(lo / it) * it, top = Math.max(b0 + it, Math.ceil(hi / it) * it), out = [[-1e9, b0]];
     for (let v = b0; v < top - 1e-9; v += it) out.push([v, v + it]);
@@ -365,15 +365,15 @@
       if (b.cat) { x.textAlign = 'left'; x.fillText(b.cat, 2, y + rh / 2); x.textAlign = 'center'; y += rh; }
       const n = b.cols.length; let cx = 1; const X = [cx]; widths.forEach(w => { cx += w; X.push(cx); });
       // 구간 칸 수가 표마다 달라도 오른쪽 끝을 맞추도록 마지막 구간 칸을 넓힘
-      const colX = i => X[i], extra = ncol - 6 - n; const wv = i => (i === 2 + n - 1 ? X[3 + n + extra] - X[2 + n - 1 + 0] : X[i + 1] - X[i]);
-      const xr = k => X[3 + n + extra + k];   // 최고·최저·평균 시작
+      const nmax = ncol - 6, xr = k => X[3 + nmax + k];   // 최고·최저·평균 시작
+      const span = xr(0) - X[3], colX = i => X[3] + span * (i - 3) / n, cw = () => span / n;   // 구간 칸은 표마다 같은 너비로 나눔
       cell(X[0], y, X[2] - X[0], rh, '구분', true); cell(X[2], y, X[3] - X[2], rh, '합계', true);
-      b.cols.forEach((c, i) => cell(colX(3 + i), y, i === n - 1 ? xr(0) - colX(3 + i) : X[4 + i] - X[3 + i], rh, c, true));
+      b.cols.forEach((c, i) => cell(colX(3 + i), y, cw(), rh, c, true));
       ['최고', '최저', '평균'].forEach((c, k) => cell(xr(k), y, xr(k + 1) - xr(k), rh, c, true)); y += rh;
       cell(X[0], y, X[1] - X[0], rh * 2, b.name, true); cell(X[1], y, X[2] - X[1], rh, '면적(㎡)', true); cell(X[1], y + rh, X[2] - X[1], rh, '구성비(%)', true);
       cell(X[2], y, X[3] - X[2], rh, b.total); cell(X[2], y + rh, X[3] - X[2], rh, '100.0');
-      b.area.forEach((v, i) => cell(colX(3 + i), y, i === n - 1 ? xr(0) - colX(3 + i) : X[4 + i] - X[3 + i], rh, v));
-      b.pct.forEach((v, i) => cell(colX(3 + i), y + rh, i === n - 1 ? xr(0) - colX(3 + i) : X[4 + i] - X[3 + i], rh, v));
+      b.area.forEach((v, i) => cell(colX(3 + i), y, cw(), rh, v));
+      b.pct.forEach((v, i) => cell(colX(3 + i), y + rh, cw(), rh, v));
       [b.mx, b.mn, b.av].forEach((v, k) => cell(xr(k), y, xr(k + 1) - xr(k), rh * 2, v)); y += rh * 2;
     });
     x.textAlign = 'left'; x.font = (fs - 1) + 'px ' + FONT; x.fillText('주) GIS를 이용한 분석으로 면적의 오차가 있을 수 있음', 2, y + rh / 2 + 2);

@@ -209,6 +209,7 @@
       msg.textContent = '등고선 점 모으는 중...'; await tick();
       const S = 300, sb = [bb[0] - S, bb[1] - S, bb[2] + S, bb[3] + S], inS = (x, y) => x >= sb[0] && x <= sb[2] && y >= sb[1] && y <= sb[3];
       const P = [], Z = [], ctLines = [], seen = new Set(); let zeroSkip = 0;
+      const DB = [bb[0] - 30, bb[1] - 30, bb[2] + 30, bb[3] + 30], inD = (x, y) => x >= DB[0] && x <= DB[2] && y >= DB[1] && y <= DB[3];   // 지도에 그릴 등고선 범위
       const maxSeg = Math.max(cs * 2, 5);
       const push = (x, y, z) => { const k = Math.round(x * 20) + ',' + Math.round(y * 20); if (seen.has(k)) return; seen.add(k); P.push(x, y); Z.push(z); };
       for (const f of files) {
@@ -216,15 +217,17 @@
         const tf = conv ? (x, y) => conv.forward([x, y]) : (x, y) => [x, y];
         for (const ln of f.lines) {
           const ly = f.layers[ln.layer]; if (!ly || !ly.on) continue;
-          const c = ln.c; let prev = null, out = [], any = false;
+          const c = ln.c; let prev = null, out = [];
+          const flush = () => { if (out.length >= 4) ctLines.push({ layer: ln.layer, c: out, z: c[2] }); out = []; };
           for (let i = 0; i < c.length; i += 3) {
             const z = c[i + 2]; if (!z) { zeroSkip++; prev = null; continue; }
             const q = tf(c[i], c[i + 1]);
             if (prev) { const d = Math.hypot(q[0] - prev[0], q[1] - prev[1]); if (d > maxSeg && (inS(q[0], q[1]) || inS(prev[0], prev[1]))) { const n = Math.ceil(d / maxSeg); for (let k = 1; k < n; k++) { const t = k / n, x = prev[0] + (q[0] - prev[0]) * t, y = prev[1] + (q[1] - prev[1]) * t; if (inS(x, y)) push(x, y, prev[2] + (z - prev[2]) * t); } } }
-            if (inS(q[0], q[1])) { push(q[0], q[1], z); any = true; }
-            out.push(q[0], q[1]); prev = [q[0], q[1], z];
+            if (inS(q[0], q[1])) push(q[0], q[1], z);
+            if (inD(q[0], q[1])) out.push(q[0], q[1]); else flush();   // 표시 범위 밖에서 끊음
+            prev = [q[0], q[1], z];
           }
-          if (any) ctLines.push({ layer: ln.layer, c: out, z: c[2] });
+          flush();
         }
         for (const pt of f.pts) { const ly = f.layers[pt.layer]; if (!ly || !ly.on || !pt.z) continue; const q = tf(pt.x, pt.y); if (inS(q[0], q[1])) push(q[0], q[1], pt.z); }
       }
@@ -354,6 +357,7 @@
     s.ctLines.forEach(l => { const c = []; for (let i = 0; i < l.c.length; i += 2) c.push([l.c[i], l.c[i + 1]]); if (c.length < 2) return;
       if (!c.some(q => q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])) return;
       const f = fmt.readFeature({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: {} }, { dataProjection: 'EPSG:5186', featureProjection: 'EPSG:3857' });
+      f.setGeometry(f.getGeometry().simplify(0.4));   // 그리기용으로 점 줄이기 (약 0.3m)
       f.set('idx', IDX_RE.test(l.layer) || (l.z % 25 === 0)); feats.push(f); });
     // 표시 범위(분석 범위)로 자르기
     const ext = ol.proj.transformExtent(b, 'EPSG:5186', 'EPSG:3857');

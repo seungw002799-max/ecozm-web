@@ -708,3 +708,19 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .tx-pop textarea { display: block; margin-top: 3px; }
 .tx-pop .pp-g input[type=number] { width: 56px; }
 .tx-rot { display: flex; gap: 4px; align-items: center; }
+
+/* 지형 분석 */
+.ter-file { padding: 8px 10px; margin-top: 8px; }
+.ter-fh { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+.ter-fh b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.ter-layers { max-height: 180px; overflow: auto; border: 1px solid #e3e6ec; border-radius: 6px; padding: 4px 6px; }
+.ter-ly { display: flex; align-items: baseline; gap: 6px; font-size: 12px; margin: 2px 0; }
+.ter-ly .ter-ln { font-weight: 600; }
+.ter-ly small { color: #667; }
+.hint.warn { color: #b45309; }
+.ter-seg { display: flex; gap: 0; margin-bottom: 8px; }
+.ter-seg button { flex: 1; padding: 6px; border: 1px solid #cfd5de; background: #fff; cursor: pointer; }
+.ter-seg button.on { background: #0b6e69; color: #fff; border-color: #0b6e69; }
+.ter-cat { margin-bottom: 14px; }
+.ter-sum { font-size: 12.5px; margin: 4px 0 6px; }
+#terDrop.over { background: #eef7f6; }

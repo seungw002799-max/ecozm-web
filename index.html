@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>도면 출력 관련</title>
 <link rel="stylesheet" href="vendor/ol.css">
-<link rel="stylesheet" href="app.css?v=20261210f">
+<link rel="stylesheet" href="app.css?v=20261211b">
 </head>
 <body>
 <header class="topbar">
@@ -17,6 +17,7 @@
       <span class="tab-sep"></span>
       <button class="tab tab-grp" data-tab="grp-region" type="button">지역개황</button>
       <button class="tab tab-grp" data-tab="grp-etc" type="button">기타</button>
+      <button class="tab" data-tab="terrain" type="button">지형 분석</button>
       <span class="tab-sep"></span>
       <button class="tab" data-tab="eia" type="button">주변 평가사업</button>
       <button class="tab" hidden data-tab="layout" type="button">도면 출력</button>
@@ -277,6 +278,40 @@
         </section>
         <div id="lcLayoutSlot" class="layout-slot"></div>
       </div>
+      <!-- ===================== 지형 분석 (표고·경사) ===================== -->
+      <div id="tabTerrain" class="tabpane" hidden>
+        <div class="view-toggle" data-embed="terrain"><button type="button" data-view="map" class="on">작업</button><button type="button" data-view="print">출력</button></div>
+        <section class="card-section" data-mode="work">
+          <h2>수치지형도 올리기</h2>
+          <ul class="bullets"><li>국토정보플랫폼 1:5,000 수치지형도 (DXF 또는 SHP zip). 도엽 여러 장을 한 번에 올려도 됩니다</li><li>등고선(F0017111 주곡선, F0017114 계곡선 등)과 표고점을 자동으로 찾습니다</li><li>파일은 이 컴퓨터 브라우저 안에서만 처리됩니다</li></ul>
+          <div class="drop" id="terDrop"><div>수치지형도 파일을 끌어다 놓거나 선택하세요</div><div class="hint">dxf, zip(shp), shp</div>
+            <input type="file" id="terFile" multiple accept=".dxf,.zip,.shp" hidden><button id="btnTerPick" class="btn" type="button">파일 선택</button></div>
+          <div id="terFiles"></div>
+        </section>
+        <section class="card-section" data-mode="work">
+          <h2>분석 설정</h2>
+          <div class="grid2">
+            <label class="field"><span>격자 크기</span><select id="terCell"><option value="1">1m</option><option value="2">2m</option><option value="5">5m</option><option value="10">10m</option></select></label>
+            <label class="field"><span>주변 여유(m)</span><input type="number" id="terMargin" min="0" step="10"></label>
+            <label class="field"><span>표고 구간 간격(m)</span><input type="number" id="terEInt" min="0" step="1" placeholder="비우면 자동"></label>
+            <label class="field"><span>경사 구간 경계(°)</span><input type="text" id="terSBr" placeholder="5,10,15,20,25"></label>
+          </div>
+          <div class="row"><button id="btnTerRun" class="btn primary wide" type="button">표고·경사 분석</button></div>
+          <div id="terMsg" class="progress" hidden></div>
+        </section>
+        <section class="card-section" data-mode="both">
+          <h2>지도 표시</h2>
+          <div class="seg ter-seg"><button type="button" data-terview="elev">표고분석도</button><button type="button" data-terview="slope">경사분석도</button></div>
+          <div class="row"><label class="check"><input type="checkbox" id="terClip"> 사업지구 안만 칠하기</label><label class="check"><input type="checkbox" id="terCt"> 등고선 표시</label></div>
+          <label class="unit-input"><span class="lbl">불투명도</span><input type="number" id="terOp" min="0" max="100" step="5"><span class="unit">%</span></label>
+        </section>
+        <section class="card-section" data-mode="work" id="terResultSec">
+          <h2>분석 결과</h2>
+          <div id="terResult"></div>
+          <div class="row"><button id="btnTerCopy" class="btn" type="button">표 복사</button></div>
+        </section>
+        <div id="terLayoutSlot" class="layout-slot"></div>
+      </div>
       <!-- ===================== 대상지역 설정도 탭 ===================== -->
       <div id="tabTarget" class="tabpane" hidden>
         <div class="view-toggle" data-embed="target"><button type="button" data-view="map">작업</button><button type="button" data-view="print" class="on">출력</button></div>
@@ -448,15 +483,15 @@
 <script src="vendor/proj4.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jsts.min.js"></script>
-<script src="cad.js?v=20261210f"></script>
-<script src="backend.js?v=20261210f"></script>
-<script src="app.js?v=20261210f"></script>
-<script src="ecvam.js?v=20261210f"></script>
-<script src="prot.js?v=20261210f"></script> <script src="target.js?v=20261210f"></script> <script src="meas.js?v=20261210f"></script> <script src="lc.js?v=20261210f"></script> <script src="flow.js?v=20261210f"></script> <script src="style.js?v=20261210f"></script> <script src="eia.js?v=20261210f"></script> <script src="landslide.js?v=20261211a"></script>
-  <script src="admin2.js?v=20261210f"></script>
-  <script src="measure.js?v=20261210f"></script>
-  <script src="pick.js?v=20261210f"></script>
-  <script src="project.js?v=20261210f"></script>
-<script src="app2.js?v=20261210f"></script>
+<script src="cad.js?v=20261211b"></script>
+<script src="backend.js?v=20261211b"></script>
+<script src="app.js?v=20261211b"></script>
+<script src="ecvam.js?v=20261211b"></script>
+<script src="prot.js?v=20261211b"></script> <script src="target.js?v=20261211b"></script> <script src="meas.js?v=20261211b"></script> <script src="lc.js?v=20261211b"></script> <script src="flow.js?v=20261211b"></script> <script src="style.js?v=20261211b"></script> <script src="eia.js?v=20261211b"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261211b"></script> <script src="landslide.js?v=20261211a"></script>
+  <script src="admin2.js?v=20261211b"></script>
+  <script src="measure.js?v=20261211b"></script>
+  <script src="pick.js?v=20261211b"></script>
+  <script src="project.js?v=20261211b"></script>
+<script src="app2.js?v=20261211b"></script>
 </body>
 </html>

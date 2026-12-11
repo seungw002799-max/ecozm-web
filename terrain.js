@@ -1,0 +1,424 @@
+/* 지형 분석 (표고·경사): 1:5,000 수치지형도(DXF·SHP)의 등고선·표고점 -> TIN(삼각망) -> 격자 DEM -> 사업지구로 잘라 표고·경사 분석
+ * QGIS 에서 하던 순서(등고선 -> TIN 보간 -> DEM -> 경사(Horn) -> 재분류 -> 구역별 면적)를 브라우저에서 그대로 함.
+ * 파일은 이 PC 브라우저 안에서만 처리. 면적은 격자 칸을 사업지구 경계로 정확히 잘라 계산. */
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const SHP_URL = 'https://cdn.jsdelivr.net/npm/shpjs@6.1.0/dist/shp.min.js';
+  const TW = '+towgs84=-115.80,474.99,674.11,1.16,-2.31,-1.63,6.43';
+  const G0 = '+ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs';
+  // 수치지형도 좌표계 후보 (도엽 좌표를 사업지구(EPSG:5186)와 가장 가까운 것으로 자동 선택)
+  const CRS = [
+    ['EPSG:5186', 'GRS80 중부원점 (5186)', '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=600000 ' + G0],
+    ['EPSG:5185', 'GRS80 서부원점 (5185)', '+proj=tmerc +lat_0=38 +lon_0=125 +k=1 +x_0=200000 +y_0=600000 ' + G0],
+    ['EPSG:5187', 'GRS80 동부원점 (5187)', '+proj=tmerc +lat_0=38 +lon_0=129 +k=1 +x_0=200000 +y_0=600000 ' + G0],
+    ['EPSG:5188', 'GRS80 동해원점 (5188)', '+proj=tmerc +lat_0=38 +lon_0=131 +k=1 +x_0=200000 +y_0=600000 ' + G0],
+    ['EPSG:5179', 'UTM-K (5179)', '+proj=tmerc +lat_0=38 +lon_0=127.5 +k=0.9996 +x_0=1000000 +y_0=2000000 ' + G0],
+    ['EPSG:5181', 'GRS80 중부원점 가산50만 (5181)', '+proj=tmerc +lat_0=38 +lon_0=127 +k=1 +x_0=200000 +y_0=500000 ' + G0],
+    ['EPSG:5174', 'Bessel 중부원점 (5174)', '+proj=tmerc +lat_0=38 +lon_0=127.0028902777778 +k=1 +x_0=200000 +y_0=500000 +ellps=bessel ' + TW + ' +units=m +no_defs'],
+    ['EPSG:5173', 'Bessel 서부원점 (5173)', '+proj=tmerc +lat_0=38 +lon_0=125.0028902777778 +k=1 +x_0=200000 +y_0=500000 +ellps=bessel ' + TW + ' +units=m +no_defs'],
+    ['EPSG:5176', 'Bessel 동부원점 (5176)', '+proj=tmerc +lat_0=38 +lon_0=129.0028902777778 +k=1 +x_0=200000 +y_0=500000 +ellps=bessel ' + TW + ' +units=m +no_defs'],
+  ];
+  const T5186 = CRS[0][2];
+  // 등고선·표고점 레이어 이름 (수치지형도 v2: F0017111 주곡선, F0017112 간곡선, F0017113 조곡선, F0017114 계곡선 / v1: 7111~7114, 표고점 7217)
+  const CT_RE = /^(F00171\d\d|F0010000|711[1-4])$|등고|contour/i, PT_RE = /^(F00272\d\d|F0020000|721\d)$|표고점|spot/i, IDX_RE = /^(F0017114|7114)$|계곡/;
+  const ELEV_COLS = ['#38a800', '#70c400', '#a8e000', '#d1ff73', '#ffff73', '#ffd37f', '#e6a800', '#c48a00', '#a87000', '#8a5a00', '#734c00', '#5c3d00'];
+  const SLOPE_COLS = ['#1a9850', '#66bd63', '#a6d96a', '#d9ef8b', '#fee08b', '#fdae61', '#f46d43', '#d73027', '#a50026', '#7f0020'];
+
+  const O = () => { const o = App.opts.terrain = App.opts.terrain || {};
+    if (!o.cell) o.cell = 5; if (o.margin == null) o.margin = 50; if (!o.view) o.view = 'elev'; if (o.eInt == null) o.eInt = '';
+    if (!o.sBreaks) o.sBreaks = '5,10,15,20,25'; if (o.clip == null) o.clip = true; if (o.ct == null) o.ct = true; if (o.op == null) o.op = 0.85; return o; };
+  let files = [];      // { id, name, crs: 'auto'|EPSG, autoCrs, layers: { name: {lines, pts, zmin, zmax, zs:Set, on} }, lines: [{layer, c: [x,y,z,...]}], pts: [{layer,x,y,z}] }
+  let state = null;    // 계산 결과
+  let seq = 0;
+  const tick = () => new Promise(r => setTimeout(r, 0));
+
+  // ------------------------------------------------------------ DXF 읽기 (높이 값 포함, 큰 파일도 빠르게 직접 읽음)
+  function decodeText(buf) {
+    const u8 = new Uint8Array(buf);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { return new TextDecoder('euc-kr').decode(u8); }
+  }
+  function parseDxf(text) {
+    const lines = [], pts = [];
+    let p = 0; const N = text.length;
+    const nextLine = () => { if (p >= N) return null; let q = text.indexOf('\n', p); if (q < 0) q = N; let s = text.slice(p, q); p = q + 1; if (s.charCodeAt(s.length - 1) === 13) s = s.slice(0, -1); return s; };
+    let section = null, expectSecName = false;
+    let ent = null, poly = null;   // poly: POLYLINE 진행 중 (VERTEX 모음)
+    const finish = () => {
+      if (!ent) return;
+      const t = ent.type;
+      if (t === 'LWPOLYLINE') { if (ent.xy.length >= 4) { const c = []; for (let i = 0; i < ent.xy.length; i += 2) c.push(ent.xy[i], ent.xy[i + 1], ent.elev); if (ent.closed) c.push(ent.xy[0], ent.xy[1], ent.elev); lines.push({ layer: ent.layer, c }); } }
+      else if (t === 'POLYLINE') { poly = { layer: ent.layer, elev: ent.z || 0, is3d: !!(ent.flags & 8), closed: !!(ent.flags & 1), c: [], mesh: !!(ent.flags & 16 || ent.flags & 64) }; }
+      else if (t === 'VERTEX') { if (poly && !poly.mesh && !(ent.flags & 128)) poly.c.push(ent.x, ent.y, poly.is3d ? ent.z : (ent.z || poly.elev)); }
+      else if (t === 'SEQEND') { if (poly && poly.c.length >= 6) { if (poly.closed) poly.c.push(poly.c[0], poly.c[1], poly.c[2]); lines.push({ layer: poly.layer, c: poly.c }); } poly = null; }
+      else if (t === 'LINE') lines.push({ layer: ent.layer, c: [ent.x, ent.y, ent.z, ent.x2, ent.y2, ent.z2] });
+      else if (t === 'POINT' || t === 'INSERT') { if (isFinite(ent.x) && isFinite(ent.y)) pts.push({ layer: ent.layer, x: ent.x, y: ent.y, z: ent.z }); }
+      ent = null;
+    };
+    for (;;) {
+      const cs = nextLine(); if (cs === null) break; const vs = nextLine(); if (vs === null) break;
+      const code = parseInt(cs, 10);
+      if (code === 0) {
+        const v = vs.trim();
+        if (section === 'ENTITIES') finish();
+        if (v === 'SECTION') { expectSecName = true; continue; }
+        if (v === 'ENDSEC') { section = null; continue; }
+        if (v === 'EOF') break;
+        if (section === 'ENTITIES') ent = { type: v, layer: '0', xy: [], elev: 0, x: NaN, y: NaN, z: 0, x2: NaN, y2: NaN, z2: 0, flags: 0, closed: false };
+        continue;
+      }
+      if (expectSecName && code === 2) { section = vs.trim(); expectSecName = false; continue; }
+      if (!ent) continue;
+      switch (code) {
+        case 8: ent.layer = vs.trim(); break;
+        case 10: if (ent.type === 'LWPOLYLINE') ent.xy.push(parseFloat(vs)); else ent.x = parseFloat(vs); break;
+        case 20: if (ent.type === 'LWPOLYLINE') ent.xy.push(parseFloat(vs)); else ent.y = parseFloat(vs); break;
+        case 30: ent.z = parseFloat(vs) || 0; break;
+        case 11: ent.x2 = parseFloat(vs); break;
+        case 21: ent.y2 = parseFloat(vs); break;
+        case 31: ent.z2 = parseFloat(vs) || 0; break;
+        case 38: ent.elev = parseFloat(vs) || 0; break;
+        case 70: ent.flags = parseInt(vs, 10) || 0; if (ent.type === 'LWPOLYLINE') ent.closed = !!(ent.flags & 1); break;
+      }
+    }
+    finish();
+    return { lines, pts };
+  }
+  // SHP: 높이 = 속성(등고수치·CONT·HEIGHT 등) 또는 Z 좌표
+  function loadScript(url) { return new Promise((ok, no) => { if (window.shp) return ok(); const s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = () => no(new Error('라이브러리를 불러오지 못했습니다')); document.head.appendChild(s); }); }
+  function fromFc(fc, layer, out) {
+    const feats = fc.features || [];
+    const props = feats.slice(0, 200).map(f => f.properties || {});
+    const keys = props.length ? Object.keys(props[0]) : [];
+    const num = keys.filter(k => props.filter(p => isFinite(parseFloat(p[k]))).length > props.length * 0.8);
+    let fld = num.find(k => /^(cont|등고수치|등고|높이|표고|elev|height|z|hgt|numi)/i.test(k));
+    if (!fld) fld = num.find(k => new Set(props.map(p => p[k])).size > 3 && props.some(p => Number(p[k]) > 1));
+    feats.forEach(f => {
+      const g = f.geometry; if (!g) return;
+      const zf = fld ? parseFloat((f.properties || {})[fld]) : NaN;
+      const add = (t, co) => {
+        if (t === 'Point') out.pts.push({ layer, x: co[0], y: co[1], z: isFinite(zf) ? zf : (co[2] || 0) });
+        else if (t === 'LineString') { const c = []; co.forEach(q => c.push(q[0], q[1], isFinite(zf) ? zf : (q[2] || 0))); if (c.length >= 6) out.lines.push({ layer, c }); }
+        else if (t === 'Polygon') co.forEach(r => add('LineString', r));
+        else if (t.startsWith('Multi')) co.forEach(x => add(t.slice(5), x));
+      };
+      add(g.type, g.coordinates);
+    });
+    return fld || (out.lines.some(l => l.c[2]) ? 'Z 좌표' : null);
+  }
+  async function readFile(file) {
+    const name = file.name, ext = (name.match(/\.[^.]+$/) || [''])[0].toLowerCase(), buf = await file.arrayBuffer();
+    let res = { lines: [], pts: [] }, fields = {};
+    if (ext === '.dxf') res = parseDxf(decodeText(buf));
+    else if (ext === '.zip' || ext === '.shp') {
+      await loadScript(SHP_URL);
+      if (ext === '.shp') fields[name] = fromFc({ features: window.shp.parseShp(buf).map(g => ({ geometry: g, properties: {} })) }, name.replace(/\.shp$/i, ''), res);
+      else { const r = await window.shp(buf); (Array.isArray(r) ? r : [r]).forEach(fc => { const ln = fc.fileName || name; fields[ln] = fromFc(fc, ln, res); }); }
+    } else if (ext === '.dwg') throw new Error('DWG는 아직 지원하지 않습니다. 수치지형도는 DXF나 SHP(zip)로 받아 주세요.');
+    else throw new Error('지원하지 않는 형식입니다: ' + ext);
+    const layers = {};
+    const L = n => (layers[n] = layers[n] || { lines: 0, pts: 0, zmin: Infinity, zmax: -Infinity, zs: new Set(), zero: 0, field: fields[n] });
+    const z = (l, v) => { if (!v) { l.zero++; return; } if (v < l.zmin) l.zmin = v; if (v > l.zmax) l.zmax = v; if (l.zs.size < 400) l.zs.add(v); };
+    res.lines.forEach(ln => { const l = L(ln.layer); l.lines++; z(l, ln.c[2]); });
+    res.pts.forEach(pt => { const l = L(pt.layer); l.pts++; z(l, pt.z); });
+    Object.entries(layers).forEach(([n, l]) => { l.on = l.zs.size >= 2 && ((l.lines && CT_RE.test(n)) || (l.pts && PT_RE.test(n)) || (!!l.field && l.zs.size >= 3)); });
+    // 자동 선택이 하나도 없으면 높이 값이 여러 개인 선 레이어
+    if (!Object.values(layers).some(l => l.on)) Object.values(layers).forEach(l => { l.on = l.lines > 0 && l.zs.size >= 5; });
+    let bb = [Infinity, Infinity, -Infinity, -Infinity];
+    res.lines.forEach(ln => { for (let i = 0; i < ln.c.length; i += 3) { const x = ln.c[i], y = ln.c[i + 1]; if (x < bb[0]) bb[0] = x; if (y < bb[1]) bb[1] = y; if (x > bb[2]) bb[2] = x; if (y > bb[3]) bb[3] = y; } });
+    res.pts.forEach(q => { if (q.x < bb[0]) bb[0] = q.x; if (q.y < bb[1]) bb[1] = q.y; if (q.x > bb[2]) bb[2] = q.x; if (q.y > bb[3]) bb[3] = q.y; });
+    return { id: ++seq, name, crs: 'auto', layers, lines: res.lines, pts: res.pts, bb };
+  }
+  // 좌표계 자동: 도엽 가운데를 각 후보로 5186 변환했을 때 사업지구에 가장 가까운 것
+  function siteCenter() {
+    const ss = App.sites.filter(s => s.bbox); if (!ss.length) return null;
+    const b = ss.reduce((a, s) => [Math.min(a[0], s.bbox[0]), Math.min(a[1], s.bbox[1]), Math.max(a[2], s.bbox[2]), Math.max(a[3], s.bbox[3])], [Infinity, Infinity, -Infinity, -Infinity]);
+    return [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+  }
+  function autoCrs(f) {
+    if (!isFinite(f.bb[0])) return { key: 'EPSG:5186', d: NaN };
+    const c = [(f.bb[0] + f.bb[2]) / 2, (f.bb[1] + f.bb[3]) / 2], sc = siteCenter();
+    let best = null;
+    CRS.forEach(([k, , def]) => { try { const p = k === 'EPSG:5186' ? c : proj4(def, T5186, c); const ll = proj4(T5186, 'EPSG:4326', p);
+      if (!(ll[0] > 124 && ll[0] < 132.2 && ll[1] > 32.8 && ll[1] < 38.9)) return;
+      const d = sc ? Math.hypot(p[0] - sc[0], p[1] - sc[1]) : (k === 'EPSG:5186' ? 0 : 1); if (!best || d < best.d - 1) best = { key: k, d }; } catch (e) { /* 무시 */ } });
+    return best || { key: 'EPSG:5186', d: NaN };
+  }
+  const crsOf = f => (f.crs === 'auto' ? autoCrs(f).key : f.crs);
+
+  // ------------------------------------------------------------ 파일 목록 UI
+  function renderFiles() {
+    const box = $('#terFiles');
+    if (!files.length) { box.innerHTML = ''; return; }
+    box.innerHTML = files.map(f => {
+      const ac = autoCrs(f), far = isFinite(ac.d) && ac.d > 20000;
+      const lys = Object.entries(f.layers).sort((a, b) => (b[1].on - a[1].on) || ((b[1].lines + b[1].pts) - (a[1].lines + a[1].pts)));
+      return `<div class="site-card ter-file"><div class="ter-fh"><b title="${esc(f.name)}">${esc(f.name)}</b><button type="button" class="btn small" data-terdel="${f.id}">삭제</button></div>
+        <label class="field"><span>좌표계</span><select data-tercrs="${f.id}"><option value="auto" ${f.crs === 'auto' ? 'selected' : ''}>자동: ${esc((CRS.find(c => c[0] === ac.key) || [])[1] || ac.key)}</option>${CRS.map(c => `<option value="${c[0]}" ${f.crs === c[0] ? 'selected' : ''}>${esc(c[1])}</option>`).join('')}</select></label>
+        ${far ? `<div class="hint warn">사업지구와 약 ${(ac.d / 1000).toFixed(1)}km 떨어져 있습니다. 도엽이나 좌표계를 확인하세요.</div>` : ''}
+        <div class="ter-layers">${lys.map(([n, l]) => `<label class="check ter-ly"><input type="checkbox" data-terly="${f.id}" data-name="${esc(n)}" ${l.on ? 'checked' : ''}> <span class="ter-ln">${esc(n)}</span>
+          <small>${l.lines ? '선 ' + l.lines.toLocaleString() : ''}${l.pts ? ' 점 ' + l.pts.toLocaleString() : ''}${l.zs.size ? ' · ' + Math.round(l.zmin) + '~' + Math.round(l.zmax) + 'm' : ' · 높이 없음'}${l.field && l.field !== 'Z 좌표' ? ' (' + esc(l.field) + ')' : ''}</small></label>`).join('')}</div></div>`;
+    }).join('');
+  }
+  async function addFiles(list) {
+    const msg = $('#terMsg'); msg.hidden = false; msg.className = 'progress';
+    for (const file of list) {
+      msg.textContent = file.name + ' 읽는 중...'; await tick();
+      try { const f = await readFile(file); files.push(f); const n = Object.values(f.layers).filter(l => l.on).length; msg.textContent = `${file.name}: 선 ${f.lines.length.toLocaleString()}개, 점 ${f.pts.length.toLocaleString()}개 · 높이 레이어 ${n}개 자동 선택`; }
+      catch (e) { msg.className = 'progress err'; msg.textContent = file.name + ': ' + e.message; }
+      renderFiles();
+    }
+  }
+
+  // ------------------------------------------------------------ 계산
+  function classesElev(lo, hi) {
+    let it = Number(O().eInt);
+    if (!(it > 0)) { const R = Math.max(1, hi - lo); it = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(v => R / v <= 8) || 500; }
+    const b0 = Math.floor(lo / it) * it, out = [];
+    for (let v = b0; v < hi || out.length === 0; v += it) out.push([v, v + it]);
+    return out.map((r, i) => ({ lo: r[0], hi: r[1], label: r[0] + '~' + r[1] + 'm', color: ramp(ELEV_COLS, i, out.length) }));
+  }
+  function classesSlope() {
+    const br = String(O().sBreaks).split(/[,\s]+/).map(Number).filter(v => v > 0 && v < 90).sort((a, b) => a - b).filter((v, i, a) => a.indexOf(v) === i);
+    const ed = [0].concat(br), out = [];
+    ed.forEach((v, i) => out.push({ lo: v, hi: i + 1 < ed.length ? ed[i + 1] : 90, label: i + 1 < ed.length ? v + '~' + ed[i + 1] + '°' : v + '° 이상' }));
+    return out.map((c, i) => Object.assign(c, { color: ramp(SLOPE_COLS, i, out.length) }));
+  }
+  function ramp(cols, i, n) { if (n <= 1) return cols[0]; const t = i / (n - 1) * (cols.length - 1), k = Math.min(cols.length - 2, Math.floor(t)), f = t - k;
+    const a = cols[k], b = cols[k + 1], h = (s, j) => parseInt(s.slice(1 + j * 2, 3 + j * 2), 16);
+    return '#' + [0, 1, 2].map(j => Math.round(h(a, j) + (h(b, j) - h(a, j)) * f).toString(16).padStart(2, '0')).join(''); }
+  const clsOf = (cls, v) => { for (let i = 0; i < cls.length; i++) if (v < cls[i].hi || i === cls.length - 1) return v >= cls[i].lo || i === 0 ? i : -1; return -1; };
+
+  async function run() {
+    const o = O(), msg = $('#terMsg'), btn = $('#btnTerRun');
+    const sites = App.sites.filter(s => s.geometry);
+    if (!sites.length) return App.toast('먼저 도면 탭에서 사업지구·노선을 올리세요.', 'warn');
+    if (!files.length) return App.toast('수치지형도 파일을 먼저 올리세요.', 'warn');
+    if (!window.Delaunator) return App.toast('삼각망 라이브러리를 불러오지 못했습니다. 새로 고침(Ctrl+F5) 해 보세요.', 'error');
+    btn.disabled = true; msg.hidden = false; msg.className = 'progress';
+    try {
+      const rd = new jsts.io.GeoJSONReader(), byCat = {};
+      sites.forEach(s => { const g = rd.read(s.geometry); byCat[s.category] = byCat[s.category] ? byCat[s.category].union(g) : g; });
+      let all = null; Object.values(byCat).forEach(g => { all = all ? all.union(g) : g; });
+      const cs = Math.max(0.5, Number(o.cell) || 5), m = Math.max(0, Number(o.margin) || 0), e = all.getEnvelopeInternal();
+      const bb = [Math.floor((e.getMinX() - m) / cs) * cs, Math.floor((e.getMinY() - m) / cs) * cs, Math.ceil((e.getMaxX() + m) / cs) * cs, Math.ceil((e.getMaxY() + m) / cs) * cs];
+      const nx = Math.round((bb[2] - bb[0]) / cs), ny = Math.round((bb[3] - bb[1]) / cs);
+      if (nx * ny > 6e6) throw new Error(`격자가 너무 많습니다 (${nx}×${ny}). 격자 크기를 키우거나 주변 여유를 줄이세요.`);
+      // 1) 등고선·표고점 점 모으기 (분석 범위 + 지지 범위 300m)
+      msg.textContent = '등고선 점 모으는 중...'; await tick();
+      const S = 300, sb = [bb[0] - S, bb[1] - S, bb[2] + S, bb[3] + S], inS = (x, y) => x >= sb[0] && x <= sb[2] && y >= sb[1] && y <= sb[3];
+      const P = [], Z = [], ctLines = [], seen = new Set(); let zeroSkip = 0;
+      const maxSeg = Math.max(cs * 2, 5);
+      const push = (x, y, z) => { const k = Math.round(x * 20) + ',' + Math.round(y * 20); if (seen.has(k)) return; seen.add(k); P.push(x, y); Z.push(z); };
+      for (const f of files) {
+        const key = crsOf(f), def = (CRS.find(c => c[0] === key) || CRS[0])[2], conv = key === 'EPSG:5186' ? null : proj4(def, T5186);
+        const tf = conv ? (x, y) => conv.forward([x, y]) : (x, y) => [x, y];
+        for (const ln of f.lines) {
+          const ly = f.layers[ln.layer]; if (!ly || !ly.on) continue;
+          const c = ln.c; let prev = null, out = [], any = false;
+          for (let i = 0; i < c.length; i += 3) {
+            const z = c[i + 2]; if (!z) { zeroSkip++; prev = null; continue; }
+            const q = tf(c[i], c[i + 1]);
+            if (prev) { const d = Math.hypot(q[0] - prev[0], q[1] - prev[1]); if (d > maxSeg && (inS(q[0], q[1]) || inS(prev[0], prev[1]))) { const n = Math.ceil(d / maxSeg); for (let k = 1; k < n; k++) { const t = k / n, x = prev[0] + (q[0] - prev[0]) * t, y = prev[1] + (q[1] - prev[1]) * t; if (inS(x, y)) push(x, y, prev[2] + (z - prev[2]) * t); } } }
+            if (inS(q[0], q[1])) { push(q[0], q[1], z); any = true; }
+            out.push(q[0], q[1]); prev = [q[0], q[1], z];
+          }
+          if (any) ctLines.push({ layer: ln.layer, c: out, z: c[2] });
+        }
+        for (const pt of f.pts) { const ly = f.layers[pt.layer]; if (!ly || !ly.on || !pt.z) continue; const q = tf(pt.x, pt.y); if (inS(q[0], q[1])) push(q[0], q[1], pt.z); }
+      }
+      if (P.length < 6) throw new Error('사업지구 주변에 높이 값이 있는 등고선이 없습니다. 도엽·레이어·좌표계를 확인하세요.');
+      // 사업지구가 등고선 범위 안에 드는지
+      let cb = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < P.length; i += 2) { cb[0] = Math.min(cb[0], P[i]); cb[1] = Math.min(cb[1], P[i + 1]); cb[2] = Math.max(cb[2], P[i]); cb[3] = Math.max(cb[3], P[i + 1]); }
+      const cover = e.getMinX() >= cb[0] && e.getMaxX() <= cb[2] && e.getMinY() >= cb[1] && e.getMaxY() <= cb[3];
+      // 2) TIN (들로네 삼각망) -> 격자 DEM (칸 가운데 높이, 삼각형 평면 보간)
+      msg.textContent = `삼각망 만드는 중... (점 ${(P.length / 2).toLocaleString()}개)`; await tick();
+      const dl = new Delaunator(Float64Array.from(P)), T = dl.triangles;
+      msg.textContent = 'DEM(격자 표고) 만드는 중...'; await tick();
+      const dem = new Float32Array(nx * ny).fill(NaN), MAXE = 400;
+      for (let t = 0; t < T.length; t += 3) {
+        const a = T[t], b = T[t + 1], c = T[t + 2];
+        const ax = P[2 * a], ay = P[2 * a + 1], bx = P[2 * b], by = P[2 * b + 1], cx = P[2 * c], cy = P[2 * c + 1];
+        if (Math.max(Math.hypot(ax - bx, ay - by), Math.hypot(bx - cx, by - cy), Math.hypot(cx - ax, cy - ay)) > MAXE) continue;   // 자료 없는 곳을 가로지르는 긴 삼각형 제외
+        const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy); if (Math.abs(den) < 1e-9) continue;
+        const i0 = Math.max(0, Math.ceil((Math.min(ax, bx, cx) - bb[0]) / cs - 0.5)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx, cx) - bb[0]) / cs - 0.5));
+        const j0 = Math.max(0, Math.ceil((bb[3] - Math.max(ay, by, cy)) / cs - 0.5)), j1 = Math.min(ny - 1, Math.floor((bb[3] - Math.min(ay, by, cy)) / cs - 0.5));
+        for (let j = j0; j <= j1; j++) { const y = bb[3] - (j + 0.5) * cs;
+          for (let i = i0; i <= i1; i++) { const x = bb[0] + (i + 0.5) * cs;
+            const w1 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den, w2 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den, w3 = 1 - w1 - w2;
+            if (w1 < -1e-9 || w2 < -1e-9 || w3 < -1e-9) continue;
+            dem[j * nx + i] = w1 * Z[a] + w2 * Z[b] + w3 * Z[c]; } }
+      }
+      // 3) 경사 (Horn 방식, 도). 가장자리·빈 이웃은 가운데 값으로 채움 (QGIS·GDAL 의 compute edges 와 같음)
+      msg.textContent = '경사 계산 중...'; await tick();
+      const slope = new Float32Array(nx * ny).fill(NaN);
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        const z0 = dem[j * nx + i]; if (isNaN(z0)) continue;
+        const g = (di, dj) => { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= ny) return z0; const v = dem[jj * nx + ii]; return isNaN(v) ? z0 : v; };
+        const A = g(-1, -1), B = g(0, -1), C = g(1, -1), D = g(-1, 0), F = g(1, 0), G = g(-1, 1), H = g(0, 1), I = g(1, 1);
+        const dx = ((C + 2 * F + I) - (A + 2 * D + G)) / (8 * cs), dy = ((G + 2 * H + I) - (A + 2 * B + C)) / (8 * cs);
+        slope[j * nx + i] = Math.atan(Math.hypot(dx, dy)) * 180 / Math.PI;
+      }
+      // 4) 구분별로 격자 칸을 경계로 잘라 면적 (칸이 걸친 만큼)
+      msg.textContent = '사업지구 경계로 자르는 중...'; await tick();
+      const gf = new jsts.geom.GeometryFactory(), cats = {}, anyCov = new Uint8Array(nx * ny);
+      for (const [cat, g] of Object.entries(byCat)) {
+        const pg = jsts.geom.prep && jsts.geom.prep.PreparedGeometryFactory ? jsts.geom.prep.PreparedGeometryFactory.prepare(g) : null;
+        const ge = g.getEnvelopeInternal(), cov = new Float32Array(nx * ny);
+        const i0 = Math.max(0, Math.floor((ge.getMinX() - bb[0]) / cs)), i1 = Math.min(nx - 1, Math.floor((ge.getMaxX() - bb[0]) / cs));
+        const j0 = Math.max(0, Math.floor((bb[3] - ge.getMaxY()) / cs)), j1 = Math.min(ny - 1, Math.floor((bb[3] - ge.getMinY()) / cs));
+        for (let j = j0; j <= j1; j++) { for (let i = i0; i <= i1; i++) {
+          const x = bb[0] + i * cs, y = bb[3] - (j + 1) * cs, cell = gf.toGeometry(new jsts.geom.Envelope(x, x + cs, y, y + cs));
+          if (pg ? !pg.intersects(cell) : !g.intersects(cell)) continue;
+          cov[j * nx + i] = (pg ? pg.containsProperly(cell) : g.contains(cell)) ? cs * cs : g.intersection(cell).getArea(); anyCov[j * nx + i] = 1; }
+          if (j % 50 === 0) { msg.textContent = `${cat} 경계로 자르는 중... ${Math.round((j - j0) / Math.max(1, j1 - j0) * 100)}%`; await tick(); } }
+        cats[cat] = { cov, area: g.getArea() };
+      }
+      // 표고 범위 (사업지구 안) -> 구간
+      let lo = Infinity, hi = -Infinity; for (let k = 0; k < nx * ny; k++) if (anyCov[k] && !isNaN(dem[k])) { if (dem[k] < lo) lo = dem[k]; if (dem[k] > hi) hi = dem[k]; }
+      if (!isFinite(lo)) throw new Error('사업지구 안에 만들어진 표고가 없습니다. 등고선이 사업지구를 덮는지 확인하세요.');
+      // 분석 범위 3857 다각형 (지도에서 사업지구 밖 잘라내기용)
+      const fmt = new ol.format.GeoJSON(), clip3857 = fmt.readGeometry(new jsts.io.GeoJSONWriter().write(all), { dataProjection: 'EPSG:5186', featureProjection: 'EPSG:3857' });
+      state = { bb, nx, ny, cs, dem, slope, cats, lo, hi, cover, nPts: P.length / 2, zeroSkip, clip3857, ctLines, ver: Date.now() };
+      makeCt(); compute(); render(); paint();
+      msg.textContent = `완료: 점 ${state.nPts.toLocaleString()}개로 삼각망 → ${cs}m 격자 ${nx}×${ny}` + (cover ? '' : ' · 주의: 등고선이 사업지구를 다 덮지 못함');
+      if (!cover) msg.className = 'progress err';
+      if (App.layout && App.layout.fit && App.embedView && App.embedView.terrain === 'print') App.layout.fit();
+    } catch (e) { msg.className = 'progress err'; msg.textContent = '분석 실패: ' + e.message; console.error(e); }
+    finally { btn.disabled = false; }
+  }
+  // 표 계산 (구간 설정이 바뀌면 다시)
+  function compute() {
+    if (!state) return;
+    const s = state, ec = classesElev(s.lo, s.hi), sc = classesSlope(); s.ec = ec; s.sc = sc;
+    s.res = Object.entries(s.cats).map(([cat, c]) => {
+      const ea = ec.map(() => 0), sa = sc.map(() => 0); let A = 0, nod = 0, sz = 0, ss = 0, zmin = Infinity, zmax = -Infinity, smax = 0;
+      for (let k = 0; k < s.nx * s.ny; k++) { const w = c.cov[k]; if (!w) continue;
+        const z = s.dem[k], sl = s.slope[k]; if (isNaN(z)) { nod += w; continue; }
+        A += w; sz += z * w; ss += sl * w; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (sl > smax) smax = sl;
+        const ei = clsOf(ec, z), si = clsOf(sc, sl); if (ei >= 0) ea[ei] += w; if (si >= 0) sa[si] += w; }
+      return { cat, area: c.area, A, nod, zmin, zmax, zmean: A ? sz / A : NaN, smean: A ? ss / A : NaN, smax, ea, sa };
+    });
+  }
+  const f2 = v => (Number(v) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const f1 = v => (Number(v) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  function render() {
+    const box = $('#terResult'); if (!state || !state.res) { box.innerHTML = ''; $('#terResultSec').hidden = true; return; }
+    $('#terResultSec').hidden = false;
+    const s = state;
+    box.innerHTML = s.res.map(r => {
+      const tbl = (title, cls, arr) => `<div class="key-name lc-h">${title}</div><table class="lc-tbl ter-tbl"><tr><th>구분</th><th>면적(㎡)</th><th>비율(%)</th></tr>` +
+        cls.map((c, i) => `<tr><td class="cat"><span class="lc-sw" style="background:${c.color}"></span>${esc(c.label)}</td><td>${arr[i] > 0 ? f2(arr[i]) : '-'}</td><td>${arr[i] > 0 ? f1(arr[i] / r.area * 100) : '-'}</td></tr>`).join('') +
+        (r.nod >= 0.005 ? `<tr><td class="cat">자료 없음</td><td>${f2(r.nod)}</td><td>${f1(r.nod / r.area * 100)}</td></tr>` : '') +
+        `<tr class="sum"><td class="cat">계</td><td>${f2(r.area)}</td><td>100.0</td></tr></table>`;
+      return `<div class="ter-cat"><div class="lc-rate">${esc(r.cat)}</div>
+        <div class="ter-sum">표고 <b>${f1(r.zmin)}~${f1(r.zmax)}m</b> (평균 ${f1(r.zmean)}m) · 평균 경사 <b>${f1(r.smean)}°</b> (최대 ${f1(r.smax)}°)</div>
+        ${tbl('표고 분석', s.ec, r.ea)}${tbl('경사 분석', s.sc, r.sa)}</div>`;
+    }).join('') + `<ul class="bullets"><li>등고선·표고점 → 삼각망(TIN) 보간 → ${s.cs}m 격자 DEM → 경사(Horn 방식)</li><li>면적은 격자 칸을 경계로 잘라 걸친 만큼 계산</li>${s.zeroSkip ? `<li>높이 값이 0인 꼭짓점 ${s.zeroSkip.toLocaleString()}개는 뺐습니다</li>` : ''}</ul>`;
+  }
+  function copyTable() {
+    if (!state || !state.res) return;
+    const L = [];
+    state.res.forEach(r => {
+      L.push(`${r.cat}\t면적 ${r.area.toFixed(2)}㎡\t표고 ${r.zmin.toFixed(1)}~${r.zmax.toFixed(1)}m (평균 ${r.zmean.toFixed(1)}m)\t평균 경사 ${r.smean.toFixed(1)}°`);
+      [['표고 분석', state.ec, r.ea], ['경사 분석', state.sc, r.sa]].forEach(([t, cls, arr]) => {
+        L.push(t); L.push(['구분', '면적(㎡)', '비율(%)'].join('\t'));
+        cls.forEach((c, i) => L.push([c.label, arr[i] > 0 ? arr[i].toFixed(2) : '-', arr[i] > 0 ? (arr[i] / r.area * 100).toFixed(1) : '-'].join('\t')));
+        if (r.nod >= 0.005) L.push(['자료 없음', r.nod.toFixed(2), (r.nod / r.area * 100).toFixed(1)].join('\t'));
+        L.push(['계', r.area.toFixed(2), '100.0'].join('\t')); L.push('');
+      });
+    });
+    navigator.clipboard.writeText(L.join('\n')).then(() => App.toast('표를 복사했습니다. 엑셀에 붙여넣으세요.', 'ok'), () => App.toast('복사하지 못했습니다.', 'warn'));
+  }
+
+  // ------------------------------------------------------------ 지도 (분석도 그림 + 등고선)
+  let imgSrc = null, imgKey = '';
+  function paint() {
+    imgSrc = null; imgKey = '';
+    App.liveSets.forEach(x => x.refresh && x.refresh()); App.emit && App.emit();
+    if (App.layout && App.layout.redraw) App.layout.redraw();
+  }
+  function makeImg() {
+    const s = state, o = O(), cls = o.view === 'slope' ? s.sc : s.ec, arr = o.view === 'slope' ? s.slope : s.dem;
+    const cv = document.createElement('canvas'); cv.width = s.nx; cv.height = s.ny; const x = cv.getContext('2d'), im = x.createImageData(s.nx, s.ny);
+    const rgb = cls.map(c => [parseInt(c.color.slice(1, 3), 16), parseInt(c.color.slice(3, 5), 16), parseInt(c.color.slice(5, 7), 16)]);
+    for (let k = 0; k < s.nx * s.ny; k++) { const v = arr[k]; if (isNaN(v)) continue; const i = clsOf(cls, v); if (i < 0) continue; im.data.set(rgb[i], k * 4); im.data[k * 4 + 3] = 255; }
+    x.putImageData(im, 0, 0);
+    return new ol.source.ImageStatic({ url: cv.toDataURL(), imageExtent: s.bb, projection: 'EPSG:5186', interpolate: false });
+  }
+  const ctSrc = new ol.source.Vector();
+  function makeCt() {
+    ctSrc.clear(); if (!state) return;
+    const s = state, b = s.bb, fmt = new ol.format.GeoJSON(), feats = [];
+    s.ctLines.forEach(l => { const c = []; for (let i = 0; i < l.c.length; i += 2) c.push([l.c[i], l.c[i + 1]]); if (c.length < 2) return;
+      if (!c.some(q => q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3])) return;
+      const f = fmt.readFeature({ type: 'Feature', geometry: { type: 'LineString', coordinates: c }, properties: {} }, { dataProjection: 'EPSG:5186', featureProjection: 'EPSG:3857' });
+      f.set('idx', IDX_RE.test(l.layer) || (l.z % 25 === 0)); feats.push(f); });
+    // 표시 범위(분석 범위)로 자르기
+    const ext = ol.proj.transformExtent(b, 'EPSG:5186', 'EPSG:3857');
+    ctSrc.addFeatures(feats); ctSrc.__ext = ext;
+  }
+  const ctStyle = (getScale) => (f) => { const sc = getScale ? getScale() : 1, idx = f.get('idx');
+    return new ol.style.Style({ stroke: new ol.style.Stroke({ color: idx ? 'rgba(90,70,50,0.9)' : 'rgba(120,100,80,0.65)', width: (idx ? 0.9 : 0.45) * sc }) }); };
+  // 레이어 세트에 지형 레이어 붙이기 (app.js createLayerSet 에서 부름)
+  App.terrainHook = function (set, getScale) {
+    set.terrain = new ol.layer.Image({ zIndex: 2.58, visible: false });
+    set.terrainCt = new ol.layer.Vector({ source: ctSrc, zIndex: 2.59, visible: false, style: ctStyle(getScale), extent: undefined });
+    const clipOn = e => { if (!state || !O().clip || !state.clip3857) return; const ctx = e.context, t = e.frameState.coordinateToPixelTransform; ctx.save(); ctx.beginPath();
+      const polys = state.clip3857.getType() === 'Polygon' ? [state.clip3857.getCoordinates()] : state.clip3857.getCoordinates();
+      polys.forEach(rings => rings.forEach(r => r.forEach((c, i) => { const px = ol.render.getRenderPixel(e, [t[0] * c[0] + t[2] * c[1] + t[4], t[1] * c[0] + t[3] * c[1] + t[5]]); if (i) ctx.lineTo(px[0], px[1]); else ctx.moveTo(px[0], px[1]); })));
+      ctx.clip('evenodd'); };
+    set.terrain.on('prerender', clipOn); set.terrain.on('postrender', e => { if (state && O().clip) e.context.restore(); });
+  };
+  App.terrainRefresh = function (set) {
+    if (!set.terrain) return;
+    const on = App.theme === 'terrain' && !!state, o = O();
+    if (on) { const key = state.ver + '|' + o.view + '|' + (state.ec || []).map(c => c.lo).join(',') + '|' + o.sBreaks; if (key !== imgKey || !imgSrc) { imgSrc = makeImg(); imgKey = key; } if (set.terrain.getSource() !== imgSrc) set.terrain.setSource(imgSrc); }
+    set.terrain.setVisible(on); set.terrain.setOpacity(Number(o.op) || 0.85);
+    set.terrainCt.setVisible(App.theme === 'terrain' && !!state && !!o.ct); if (state) set.terrainCt.setExtent(ctSrc.__ext);
+  };
+  App.terrainLegend = function () {
+    if (!state || !state.ec) return [];
+    const o = O(), cls = o.view === 'slope' ? state.sc : state.ec;
+    // 사업지구 안에 실제로 있는 구간만
+    const used = cls.map((c, i) => state.res.some(r => (o.view === 'slope' ? r.sa : r.ea)[i] > 0));
+    return cls.filter((c, i) => used[i]).map(c => ({ t: (o.view === 'slope' ? '경사 ' : '표고 ') + c.label, ecolor: c.color }));
+  };
+
+  // ------------------------------------------------------------ 화면
+  function build() {
+    const o = O(), inp = $('#terFile'); if (!inp) return;
+    $('#btnTerPick').addEventListener('click', () => inp.click());
+    inp.addEventListener('change', () => { addFiles([...inp.files]); inp.value = ''; });
+    const drop = $('#terDrop');
+    ['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+    $('#terFiles').addEventListener('change', e => {
+      const t = e.target, f = files.find(x => String(x.id) === (t.dataset.tercrs || t.dataset.terly)); if (!f) return;
+      if (t.dataset.tercrs) { f.crs = t.value; renderFiles(); } else if (t.dataset.terly) f.layers[t.dataset.name].on = t.checked;
+    });
+    $('#terFiles').addEventListener('click', e => { const b = e.target.closest('[data-terdel]'); if (!b) return; files = files.filter(x => String(x.id) !== b.dataset.terdel); renderFiles(); });
+    $('#terCell').value = String(o.cell); $('#terMargin').value = o.margin; $('#terEInt').value = o.eInt; $('#terSBr').value = o.sBreaks;
+    $('#terCell').addEventListener('change', e => { o.cell = Number(e.target.value) || 5; App.saveOpts(); });
+    $('#terMargin').addEventListener('change', e => { o.margin = Math.max(0, Number(e.target.value) || 0); App.saveOpts(); });
+    const recls = () => { App.saveOpts(); if (state) { compute(); render(); paint(); } };
+    $('#terEInt').addEventListener('change', e => { o.eInt = e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0) || ''; recls(); });
+    $('#terSBr').addEventListener('change', e => { o.sBreaks = e.target.value; recls(); });
+    $('#btnTerRun').addEventListener('click', run);
+    $('#btnTerCopy').addEventListener('click', copyTable);
+    const vb = () => document.querySelectorAll('[data-terview]').forEach(b => b.classList.toggle('on', b.dataset.terview === o.view));
+    document.querySelectorAll('[data-terview]').forEach(b => b.addEventListener('click', () => { o.view = b.dataset.terview; vb(); App.saveOpts(); paint(); }));
+    vb();
+    $('#terClip').checked = !!o.clip; $('#terCt').checked = !!o.ct; $('#terOp').value = Math.round((Number(o.op) || 0.85) * 100);
+    $('#terClip').addEventListener('change', e => { o.clip = e.target.checked; App.saveOpts(); paint(); });
+    $('#terCt').addEventListener('change', e => { o.ct = e.target.checked; App.saveOpts(); paint(); });
+    $('#terOp').addEventListener('input', e => { o.op = Math.max(0, Math.min(100, Number(e.target.value) || 0)) / 100; App.saveOpts(); paint(); });
+    $('#terResultSec').hidden = true;
+    window.addEventListener('ecozm-sites', () => renderFiles());
+  }
+  App.terrainState = () => state;
+  const origInit = App.init;
+  App.init = async function () { const r = await origInit.apply(this, arguments); try { build(); } catch (e) { console.error(e); } return r; };
+})();

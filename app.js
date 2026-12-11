@@ -421,7 +421,8 @@ App.createLayerSet = function (getScale, live) {
     source: App.src.arrows, zIndex: 6, declutter: false,
     style: (f, res) => (f.get('theme') === App.theme && f.get('on') !== false ? arrowStyle(f, getScale(), res) : null),
   });
-  set.layers = [set.base, set.label, set.lc, set.ecvam, set.slide, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
+  if (App.terrainHook) App.terrainHook(set, getScale); else { set.terrain = new ol.layer.Image({ visible: false }); set.terrainCt = new ol.layer.Image({ visible: false }); }   // 지형 분석 (terrain.js)
+  set.layers = [set.base, set.label, set.lc, set.terrain, set.terrainCt, set.ecvam, set.slide, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
   set.errors = 0;
   set.refresh = function (over) {
     const o = Object.assign({}, App.opts, over || {});
@@ -437,6 +438,7 @@ App.createLayerSet = function (getScale, live) {
     set.ecvam.setVisible(ev);
     { const sv = App.theme === 'prot' && !!o.slideShow && !!App.slideMakeSource; if (sv && !set.slide.getSource()) set.slide.setSource(App.slideMakeSource()); set.slide.setVisible(sv); set.slide.setOpacity(o.slideOp == null ? 0.7 : Number(o.slideOp)); }
     set.lc.setVisible(App.theme === 'lc');
+    if (App.terrainRefresh) App.terrainRefresh(set);
     set.lc.setOpacity(o.opLC == null ? 0.8 : Number(o.opLC));
     set.ecvam.setOpacity(o.opE == null ? 0.7 : Number(o.opE));
     set.around.setOpacity(1);   // 등급별 투명도는 스타일에서 적용
@@ -959,7 +961,7 @@ App.downloadBlob = downloadBlob;
 // ============================================================ 11. 탭 / 시작
 // 탭 묶음: 지역개황(국토환경성평가·생태자연도·레이어 모음), 기타(대상지역 설정도·측정지점 위치도·토지피복지도)
 const TAB_GROUPS = { 'grp-region': ['ecvam', 'eco', 'prot'], 'grp-etc': ['target', 'meas', 'lc'] };
-const TAB_NAMES = { ecvam: '국토환경성평가', eco: '생태자연도', prot: '레이어 모음', target: '대상지역 설정도', meas: '측정지점 위치도', lc: '토지피복지도' };
+const TAB_NAMES = { terrain: '지형 분석', ecvam: '국토환경성평가', eco: '생태자연도', prot: '레이어 모음', target: '대상지역 설정도', meas: '측정지점 위치도', lc: '토지피복지도' };
 function guardTiles() {   // 숨겨진 지도(크기 0)에서 늦게 도착한 타일이 오류를 내지 않게 함
   (App.liveSets || []).forEach(s => { const m = s.base && s.base.getMapInternal && s.base.getMapInternal(); const q = m && m.tileQueue_; if (!q || q.__g) return; const pf = q.priorityFunction_; q.priorityFunction_ = e => (m.frameState_ ? pf(e) : Infinity); q.__g = 1; });
 }
@@ -973,16 +975,16 @@ function switchTab(name) {
   $('#tabWork').hidden = name !== 'work';
   $('#tabEco').hidden = name !== 'eco';
   $('#tabProt').hidden = name !== 'prot';
-  const tp = $('#tabPick'); if (tp) tp.hidden = name !== 'pick'; const tt = $('#tabTarget'); if (tt) tt.hidden = name !== 'target'; const tm = $('#tabMeas'); if (tm) tm.hidden = name !== 'meas'; const tlc = $('#tabLc'); if (tlc) tlc.hidden = name !== 'lc';
+  const tp = $('#tabPick'); if (tp) tp.hidden = name !== 'pick'; const tt = $('#tabTarget'); if (tt) tt.hidden = name !== 'target'; const tm = $('#tabMeas'); if (tm) tm.hidden = name !== 'meas'; const tlc = $('#tabLc'); if (tlc) tlc.hidden = name !== 'lc'; const tter = $('#tabTerrain'); if (tter) tter.hidden = name !== 'terrain';
   $('#tabEcvam').hidden = name !== 'ecvam';
   const te = $('#tabEia'); if (te) te.hidden = name !== 'eia'; if (App.eiaShow) App.eiaShow(name === 'eia');
   if (name === 'eco' || name === 'prot' || name === 'ecvam') App.setTheme(name);
-  if (name === 'pick') App.setTheme('prot'); if (name === 'meas') App.setTheme('meas'); if (name === 'lc') App.setTheme('lc'); if (name === 'target') { App.setTheme('target'); if (App.targetRefresh) App.targetRefresh(); }
+  if (name === 'pick') App.setTheme('prot'); if (name === 'meas') App.setTheme('meas'); if (name === 'lc') App.setTheme('lc'); if (name === 'terrain') App.setTheme('terrain'); if (name === 'target') { App.setTheme('target'); if (App.targetRefresh) App.targetRefresh(); }
   App.curTab = name;
-  if (['target', 'meas', 'lc', 'pick', 'eco', 'ecvam', 'prot'].includes(name)) { setEmbedView(name, App.embedView[name]); return; }
+  if (['target', 'meas', 'lc', 'terrain', 'pick', 'eco', 'ecvam', 'prot'].includes(name)) { setEmbedView(name, App.embedView[name]); return; }
   homeLayout();
   // 대상지역 설정도·측정지점 위치도는 각 탭에서만 출력: 도면 출력 탭으로 오면 원래 주제로
-  if (name === 'layout' && ['target', 'meas', 'lc'].includes(App.theme)) App.setTheme(App.baseTheme || 'eco');
+  if (name === 'layout' && ['target', 'meas', 'lc', 'terrain'].includes(App.theme)) App.setTheme(App.baseTheme || 'eco');
   $('#tabLayout').hidden = name !== 'layout';
   $('#workMapWrap').hidden = name === 'layout';
   $('#paperWrap').hidden = name !== 'layout';
@@ -990,14 +992,14 @@ function switchTab(name) {
   else { if (App.layout) App.layout.leave(); App.workMap.updateSize(); }
 }
 // 대상지역 설정도·측정지점 위치도: 탭 안에서 바로 도면 출력 (작업 지도 / 출력 미리보기 전환)
-App.embedView = { target: 'print', meas: 'print', lc: 'print', pick: 'map', eco: 'map', ecvam: 'map', prot: 'map' };
+App.embedView = { terrain: 'map', target: 'print', meas: 'print', lc: 'print', pick: 'map', eco: 'map', ecvam: 'map', prot: 'map' };
 let layoutHome = null;
 // 탭 안 출력: 섹션 배치. data-mode="work" 작업에서만, "print" 출력에서만, "both" 둘 다 (출력에서는 '요소' 다음, '내보내기' 앞으로 옮김)
 function restoreSections() {
   document.querySelectorAll('[data-mode]').forEach(el => { if (el._home && el._home.parentNode && el.parentNode !== el._home.parentNode) el._home.parentNode.insertBefore(el, el._home.nextSibling); });
 }
 function arrangeSections(name, view) {
-  const tab = $({ target: '#tabTarget', meas: '#tabMeas', lc: '#tabLc', pick: '#tabPick', eco: '#tabEco', ecvam: '#tabEcvam', prot: '#tabProt' }[name]); if (!tab) return;
+  const tab = $({ target: '#tabTarget', meas: '#tabMeas', lc: '#tabLc', terrain: '#tabTerrain', pick: '#tabPick', eco: '#tabEco', ecvam: '#tabEcvam', prot: '#tabProt' }[name]); if (!tab) return;
   restoreSections();
   const ex = $('#exportSection');
   tab.querySelectorAll('[data-mode]').forEach(el => {
@@ -1017,7 +1019,7 @@ function setEmbedView(name, view) {
   App.embedView[name] = view;
   document.querySelectorAll(`[data-embed="${name}"] [data-view]`).forEach(b => b.classList.toggle('on', b.dataset.view === view));
   if (App.curTab !== name) return;
-  const tl = $('#tabLayout'), slot = $({ target: '#tgtLayoutSlot', meas: '#measLayoutSlot', lc: '#lcLayoutSlot', pick: '#pickLayoutSlot', eco: '#ecoLayoutSlot', ecvam: '#ecvamLayoutSlot', prot: '#protLayoutSlot' }[name]);
+  const tl = $('#tabLayout'), slot = $({ target: '#tgtLayoutSlot', meas: '#measLayoutSlot', lc: '#lcLayoutSlot', terrain: '#terLayoutSlot', pick: '#pickLayoutSlot', eco: '#ecoLayoutSlot', ecvam: '#ecvamLayoutSlot', prot: '#protLayoutSlot' }[name]);
   if (!layoutHome) layoutHome = { parent: tl.parentNode, next: tl.nextSibling };
   if (view === 'print') {
     slot.appendChild(tl); tl.classList.add('embedded'); tl.hidden = false; arrangeSections(name, 'print');
@@ -1137,7 +1139,7 @@ App.theme = 'eco';
 document.body && (document.body.dataset.theme = 'eco');
 App.setTheme = function (t) {
   const prevTheme = App.theme;
-  App.theme = ['prot', 'ecvam', 'target', 'meas', 'lc'].includes(t) ? t : 'eco';
+  App.theme = ['prot', 'ecvam', 'target', 'meas', 'lc', 'terrain'].includes(t) ? t : 'eco';
   if (['eco', 'prot', 'ecvam'].includes(App.theme)) App.baseTheme = App.theme;   // 도면 출력 탭에서 쓰는 주제
   if (prevTheme !== App.theme && App.layout && App.layout.themeSwitch) App.layout.themeSwitch(prevTheme);
   document.body.dataset.theme = App.theme;

@@ -305,10 +305,16 @@
           <div class="row"><label class="check"><input type="checkbox" id="terClip"> 사업지구 안만 칠하기</label><label class="check"><input type="checkbox" id="terCt"> 등고선 표시</label></div>
           <label class="unit-input"><span class="lbl">불투명도</span><input type="number" id="terOp" min="0" max="100" step="5"><span class="unit">%</span></label>
         </section>
+        <section class="card-section" data-mode="print">
+          <h2>표고·경사 나란히 저장</h2>
+          <ul class="bullets"><li>지금 출력 설정(용지 크기·축척·방위표·축척바·범례)으로 표고분석도와 경사분석도를 각각 그려 좌우로 붙입니다</li><li>용지 크기는 한 장(한쪽 그림) 기준입니다 (예: 가로 150 × 세로 160mm)</li></ul>
+          <div class="row"><button id="btnTerPair" class="btn primary wide" type="button">표고·경사 나란히 JPEG 저장</button></div>
+          <div id="terPairMsg" class="progress" hidden></div>
+        </section>
         <section class="card-section" data-mode="work" id="terResultSec">
           <h2>분석 결과</h2>
           <div id="terResult"></div>
-          <div class="row"><button id="btnTerCopy" class="btn" type="button">표 복사</button></div>
+          <div class="row"><button id="btnTerCopy" class="btn" type="button">표 복사 (엑셀)</button><button id="btnTerPng" class="btn" type="button">표 그림 저장</button></div>
         </section>
         <div id="terLayoutSlot" class="layout-slot"></div>
       </div>
@@ -487,11 +493,11 @@
 <script src="backend.js?v=20261211d"></script>
 <script src="app.js?v=20261211d"></script>
 <script src="ecvam.js?v=20261211d"></script>
-<script src="prot.js?v=20261211d"></script> <script src="target.js?v=20261211d"></script> <script src="meas.js?v=20261211d"></script> <script src="lc.js?v=20261211d"></script> <script src="flow.js?v=20261211d"></script> <script src="style.js?v=20261211d"></script> <script src="eia.js?v=20261211d"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261211d"></script> <script src="landslide.js?v=20261211a"></script>
+<script src="prot.js?v=20261211d"></script> <script src="target.js?v=20261211d"></script> <script src="meas.js?v=20261211d"></script> <script src="lc.js?v=20261211d"></script> <script src="flow.js?v=20261211d"></script> <script src="style.js?v=20261211d"></script> <script src="eia.js?v=20261211d"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261211e"></script> <script src="landslide.js?v=20261211a"></script>
   <script src="admin2.js?v=20261211d"></script>
   <script src="measure.js?v=20261211d"></script>
   <script src="pick.js?v=20261211d"></script>
   <script src="project.js?v=20261211d"></script>
-<script src="app2.js?v=20261211d"></script>
+<script src="app2.js?v=20261211e"></script>
 </body>
 </html>

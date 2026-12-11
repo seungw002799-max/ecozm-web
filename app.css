@@ -724,3 +724,8 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .ter-cat { margin-bottom: 14px; }
 .ter-sum { font-size: 12.5px; margin: 4px 0 6px; }
 #terDrop.over { background: #eef7f6; }
+
+.ter-rep { width: 100%; border-collapse: collapse; font-size: 11.5px; margin: 6px 0; }
+.ter-rep th, .ter-rep td { border: 1px solid #555; padding: 3px 2px; text-align: center; white-space: nowrap; }
+.ter-rep th { background: #f2f2f2; font-weight: 600; }
+.ter-rep th.v { width: 22px; white-space: normal; }

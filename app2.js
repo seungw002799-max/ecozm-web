@@ -1164,6 +1164,8 @@
 
   // ========================================================== 7. 탭 진입/이탈 및 시작
   App.layout = {
+    // 지금 출력 설정 그대로 그린 용지 캔버스 (지형 분석의 표고·경사 나란히 저장 등에서 사용)
+    async renderCanvas() { try { return await renderExport(!!App.opts.proxy); } catch (e) { if (e.retry || e.name === 'SecurityError') return await renderExport(true); throw e; } },
     redraw() { redraw(); },
     getView() { return map ? map.getView() : null; },
     isActive() { return active; },

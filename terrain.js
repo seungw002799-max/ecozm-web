@@ -28,7 +28,7 @@
 
   const O = () => { const o = App.opts.terrain = App.opts.terrain || {};
     if (!o.cell) o.cell = 5; if (o.margin == null) o.margin = 50; if (!o.view) o.view = 'elev'; if (o.eInt == null) o.eInt = '';
-    if (!o.sBreaks) o.sBreaks = '5,10,15,20,25'; if (o.clip == null) o.clip = true; if (o.ct == null) o.ct = true; if (o.op == null) o.op = 0.85; return o; };
+    if (!o.sBreaks) o.sBreaks = '5,10,15,20,25'; if (o.clip == null) o.clip = false; if (o.ct == null) o.ct = false; if (o.op == null) o.op = 0.85; return o; };
   let files = [];      // { id, name, crs: 'auto'|EPSG, autoCrs, layers: { name: {lines, pts, zmin, zmax, zs:Set, on} }, lines: [{layer, c: [x,y,z,...]}], pts: [{layer,x,y,z}] }
   let state = null;    // 계산 결과
   let seq = 0;
@@ -175,20 +175,23 @@
   function classesElev(lo, hi) {
     let it = Number(O().eInt);
     if (!(it > 0)) { const R = Math.max(1, hi - lo); it = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find(v => R / v <= 8) || 500; }
-    const b0 = Math.floor(lo / it) * it, out = [];
-    for (let v = b0; v < hi || out.length === 0; v += it) out.push([v, v + it]);
-    return out.map((r, i) => ({ lo: r[0], hi: r[1], label: r[0] + '~' + r[1] + 'm', color: ramp(ELEV_COLS, i, out.length) }));
+    // 보고서 표처럼 양 끝은 열린 구간 (예: 20m 미만 / 20~25m / … / 40m 이상)
+    const b0 = Math.floor(lo / it) * it, top = Math.max(b0 + it, Math.ceil(hi / it) * it), out = [[-1e9, b0]];
+    for (let v = b0; v < top - 1e-9; v += it) out.push([v, v + it]);
+    out.push([top, 1e9]);
+    const n = out.length;
+    return out.map((r, i) => ({ lo: r[0], hi: r[1], label: i === 0 ? r[1] + 'm 미만' : i === n - 1 ? r[0] + 'm 이상' : r[0] + '~' + r[1] + 'm', color: ramp(ELEV_COLS, i, n) }));
   }
   function classesSlope() {
     const br = String(O().sBreaks).split(/[,\s]+/).map(Number).filter(v => v > 0 && v < 90).sort((a, b) => a - b).filter((v, i, a) => a.indexOf(v) === i);
     const ed = [0].concat(br), out = [];
-    ed.forEach((v, i) => out.push({ lo: v, hi: i + 1 < ed.length ? ed[i + 1] : 90, label: i + 1 < ed.length ? v + '~' + ed[i + 1] + '°' : v + '° 이상' }));
+    ed.forEach((v, i) => out.push({ lo: v, hi: i + 1 < ed.length ? ed[i + 1] : 90, label: i === 0 && ed.length > 1 ? ed[1] + '° 미만' : i + 1 < ed.length ? v + '~' + ed[i + 1] + '°' : v + '° 이상' }));
     return out.map((c, i) => Object.assign(c, { color: ramp(SLOPE_COLS, i, out.length) }));
   }
   function ramp(cols, i, n) { if (n <= 1) return cols[0]; const t = i / (n - 1) * (cols.length - 1), k = Math.min(cols.length - 2, Math.floor(t)), f = t - k;
     const a = cols[k], b = cols[k + 1], h = (s, j) => parseInt(s.slice(1 + j * 2, 3 + j * 2), 16);
     return '#' + [0, 1, 2].map(j => Math.round(h(a, j) + (h(b, j) - h(a, j)) * f).toString(16).padStart(2, '0')).join(''); }
-  const clsOf = (cls, v) => { for (let i = 0; i < cls.length; i++) if (v < cls[i].hi || i === cls.length - 1) return v >= cls[i].lo || i === 0 ? i : -1; return -1; };
+  const clsOf = (cls, v) => { for (let i = 0; i < cls.length; i++) if (v < cls[i].hi || i === cls.length - 1) return i; return -1; };
 
   async function run() {
     const o = O(), msg = $('#terMsg'), btn = $('#btnTerRun');
@@ -299,45 +302,99 @@
     if (!state) return;
     const s = state, ec = classesElev(s.lo, s.hi), sc = classesSlope(); s.ec = ec; s.sc = sc;
     s.res = Object.entries(s.cats).map(([cat, c]) => {
-      const ea = ec.map(() => 0), sa = sc.map(() => 0); let A = 0, nod = 0, sz = 0, ss = 0, zmin = Infinity, zmax = -Infinity, smax = 0;
+      const ea = ec.map(() => 0), sa = sc.map(() => 0); let A = 0, nod = 0, sz = 0, ss = 0, zmin = Infinity, zmax = -Infinity, smax = 0, smin = Infinity;
       for (let k = 0; k < s.nx * s.ny; k++) { const w = c.cov[k]; if (!w) continue;
         const z = s.dem[k], sl = s.slope[k]; if (isNaN(z)) { nod += w; continue; }
-        A += w; sz += z * w; ss += sl * w; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (sl > smax) smax = sl;
+        A += w; sz += z * w; ss += sl * w; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (sl > smax) smax = sl; if (sl < smin) smin = sl;
         const ei = clsOf(ec, z), si = clsOf(sc, sl); if (ei >= 0) ea[ei] += w; if (si >= 0) sa[si] += w; }
-      return { cat, area: c.area, A, nod, zmin, zmax, zmean: A ? sz / A : NaN, smean: A ? ss / A : NaN, smax, ea, sa };
+      return { cat, area: c.area, A, nod, zmin, zmax, zmean: A ? sz / A : NaN, smean: A ? ss / A : NaN, smax, smin, ea, sa };
     });
   }
   const f2 = v => (Number(v) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const f1 = v => (Number(v) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // 보고서 표 모양: 구분 | 합계 | 구간… | 최고 | 최저 | 평균, 행 = 면적(㎡)·구성비(%)
+  const f1n = v => (Number(v) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  function model() {
+    if (!state || !state.res) return null;
+    return state.res.map(r => {
+      const blk = (name, cls, arr, mx, mn, av, u) => ({ name, cols: cls.map(c => c.label), area: arr.map(v => (v >= 0.05 ? f1n(v) : '-')), pct: arr.map(v => (v >= 0.05 ? f1n(v / r.area * 100) : '-')),
+        total: f1n(r.area), mx: f1n(mx) + u, mn: f1n(mn) + u, av: f1n(av) + u });
+      return { cat: r.cat, nod: r.nod, blocks: [blk('표고', state.ec, r.ea, r.zmax, r.zmin, r.zmean, 'm'), blk('경사', state.sc, r.sa, r.smax, r.smin, r.smean, '°')] };
+    });
+  }
   function render() {
-    const box = $('#terResult'); if (!state || !state.res) { box.innerHTML = ''; $('#terResultSec').hidden = true; return; }
+    const box = $('#terResult'), m = model(); if (!m) { box.innerHTML = ''; $('#terResultSec').hidden = true; return; }
     $('#terResultSec').hidden = false;
-    const s = state;
-    box.innerHTML = s.res.map(r => {
-      const tbl = (title, cls, arr) => `<div class="key-name lc-h">${title}</div><table class="lc-tbl ter-tbl"><tr><th>구분</th><th>면적(㎡)</th><th>비율(%)</th></tr>` +
-        cls.map((c, i) => `<tr><td class="cat"><span class="lc-sw" style="background:${c.color}"></span>${esc(c.label)}</td><td>${arr[i] > 0 ? f2(arr[i]) : '-'}</td><td>${arr[i] > 0 ? f1(arr[i] / r.area * 100) : '-'}</td></tr>`).join('') +
-        (r.nod >= 0.005 ? `<tr><td class="cat">자료 없음</td><td>${f2(r.nod)}</td><td>${f1(r.nod / r.area * 100)}</td></tr>` : '') +
-        `<tr class="sum"><td class="cat">계</td><td>${f2(r.area)}</td><td>100.0</td></tr></table>`;
-      return `<div class="ter-cat"><div class="lc-rate">${esc(r.cat)}</div>
-        <div class="ter-sum">표고 <b>${f1(r.zmin)}~${f1(r.zmax)}m</b> (평균 ${f1(r.zmean)}m) · 평균 경사 <b>${f1(r.smean)}°</b> (최대 ${f1(r.smax)}°)</div>
-        ${tbl('표고 분석', s.ec, r.ea)}${tbl('경사 분석', s.sc, r.sa)}</div>`;
-    }).join('') + `<ul class="bullets"><li>등고선·표고점 → 삼각망(TIN) 보간 → ${s.cs}m 격자 DEM → 경사(Horn 방식)</li><li>면적은 격자 칸을 경계로 잘라 걸친 만큼 계산</li>${s.zeroSkip ? `<li>높이 값이 0인 꼭짓점 ${s.zeroSkip.toLocaleString()}개는 뺐습니다</li>` : ''}</ul>`;
+    box.innerHTML = m.map(t => `<div class="ter-cat">${m.length > 1 ? '<div class="lc-rate">' + esc(t.cat) + '</div>' : ''}<table class="ter-rep">` + t.blocks.map(b =>
+      `<tr class="h"><th colspan="2">구분</th><th>합계</th>${b.cols.map(c => '<th>' + esc(c) + '</th>').join('')}<th>최고</th><th>최저</th><th>평균</th></tr>
+       <tr><th rowspan="2" class="v">${b.name}</th><th>면적(㎡)</th><td>${b.total}</td>${b.area.map(v => '<td>' + v + '</td>').join('')}<td rowspan="2">${b.mx}</td><td rowspan="2">${b.mn}</td><td rowspan="2">${b.av}</td></tr>
+       <tr><th>구성비(%)</th><td>100.0</td>${b.pct.map(v => '<td>' + v + '</td>').join('')}</tr>`).join('') + '</table>' +
+      (t.nod >= 0.05 ? `<div class="hint warn">등고선이 없는 곳 ${f1n(t.nod)}㎡는 구간 면적에서 빠졌습니다</div>` : '') + '</div>').join('') +
+      '<div class="hint">주) GIS를 이용한 분석으로 면적의 오차가 있을 수 있음</div>' +
+      `<ul class="bullets"><li>등고선·표고점 → 삼각망(TIN) 보간 → ${state.cs}m 격자 DEM → 경사(Horn 방식)</li><li>면적은 격자 칸을 경계로 잘라 걸친 만큼 계산</li>${state.zeroSkip ? `<li>높이 값이 0인 꼭짓점 ${state.zeroSkip.toLocaleString()}개는 뺐습니다</li>` : ''}</ul>`;
   }
   function copyTable() {
-    if (!state || !state.res) return;
+    const m = model(); if (!m) return;
     const L = [];
-    state.res.forEach(r => {
-      L.push(`${r.cat}\t면적 ${r.area.toFixed(2)}㎡\t표고 ${r.zmin.toFixed(1)}~${r.zmax.toFixed(1)}m (평균 ${r.zmean.toFixed(1)}m)\t평균 경사 ${r.smean.toFixed(1)}°`);
-      [['표고 분석', state.ec, r.ea], ['경사 분석', state.sc, r.sa]].forEach(([t, cls, arr]) => {
-        L.push(t); L.push(['구분', '면적(㎡)', '비율(%)'].join('\t'));
-        cls.forEach((c, i) => L.push([c.label, arr[i] > 0 ? arr[i].toFixed(2) : '-', arr[i] > 0 ? (arr[i] / r.area * 100).toFixed(1) : '-'].join('\t')));
-        if (r.nod >= 0.005) L.push(['자료 없음', r.nod.toFixed(2), (r.nod / r.area * 100).toFixed(1)].join('\t'));
-        L.push(['계', r.area.toFixed(2), '100.0'].join('\t')); L.push('');
-      });
-    });
+    m.forEach(t => { if (m.length > 1) L.push(t.cat); t.blocks.forEach(b => {
+      L.push(['구분', '', '합계'].concat(b.cols, ['최고', '최저', '평균']).join('\t'));
+      L.push([b.name, '면적(㎡)', b.total].concat(b.area, [b.mx, b.mn, b.av]).join('\t'));
+      L.push(['', '구성비(%)', '100.0'].concat(b.pct, ['', '', '']).join('\t')); }); L.push(''); });
+    L.push('주) GIS를 이용한 분석으로 면적의 오차가 있을 수 있음');
     navigator.clipboard.writeText(L.join('\n')).then(() => App.toast('표를 복사했습니다. 엑셀에 붙여넣으세요.', 'ok'), () => App.toast('복사하지 못했습니다.', 'warn'));
   }
-
+  // 표 그림(PNG, 흰 바탕): 보고서에 그대로 붙일 수 있게
+  async function tablePng() {
+    const m = model(); if (!m) return;
+    try { await document.fonts.load('12px EcoFont'); } catch (e) { /* 대체 글꼴 */ }
+    const S = 2, FONT = '"EcoFont","KoPub돋움체 Bold","Malgun Gothic",sans-serif', fs = 13, rh = 30, pad = 8;
+    const cv = document.createElement('canvas'), x = cv.getContext('2d');
+    const tw = t => { x.font = fs + 'px ' + FONT; return x.measureText(t).width; };
+    // 열 너비: 블록마다 같은 위치의 칸 중 가장 넓은 값
+    const blocks = []; m.forEach(t => t.blocks.forEach(b => blocks.push(Object.assign({ cat: m.length > 1 ? t.cat : '' }, b))));
+    const ncol = Math.max(...blocks.map(b => b.cols.length)) + 6, W0 = [];
+    blocks.forEach(b => { const rows = [['구분', '', '합계'].concat(b.cols, ['최고', '최저', '평균']), [b.name, '면적(㎡)', b.total].concat(b.area, [b.mx, b.mn, b.av]), ['', '구성비(%)', '100.0'].concat(b.pct)];
+      rows.forEach(r => r.forEach((c, i) => { W0[i] = Math.max(W0[i] || 0, tw(String(c)) + pad * 2, i === 0 ? 34 : 56); })); });
+    W0[0] = 34; const widths = []; for (let i = 0; i < ncol; i++) widths.push(W0[i] || 56);
+    const totW = widths.reduce((a, b) => a + b, 0) + 2, totH = blocks.length * rh * 3 + blocks.filter(b => b.cat).length * rh + rh + 4;
+    cv.width = totW * S; cv.height = totH * S; x.scale(S, S); x.fillStyle = '#fff'; x.fillRect(0, 0, totW, totH);
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = fs + 'px ' + FONT; x.strokeStyle = '#000';
+    let y = 1;
+    const cell = (cx, cy, w, h, t, head) => { if (head) { x.fillStyle = '#f2f2f2'; x.fillRect(cx, cy, w, h); } x.lineWidth = 0.8; x.strokeRect(cx, cy, w, h); x.fillStyle = '#000'; x.fillText(String(t), cx + w / 2, cy + h / 2 + 1); };
+    blocks.forEach(b => {
+      if (b.cat) { x.textAlign = 'left'; x.fillText(b.cat, 2, y + rh / 2); x.textAlign = 'center'; y += rh; }
+      const n = b.cols.length; let cx = 1; const X = [cx]; widths.forEach(w => { cx += w; X.push(cx); });
+      // 구간 칸 수가 표마다 달라도 오른쪽 끝을 맞추도록 마지막 구간 칸을 넓힘
+      const colX = i => X[i], extra = ncol - 6 - n; const wv = i => (i === 2 + n - 1 ? X[3 + n + extra] - X[2 + n - 1 + 0] : X[i + 1] - X[i]);
+      const xr = k => X[3 + n + extra + k];   // 최고·최저·평균 시작
+      cell(X[0], y, X[2] - X[0], rh, '구분', true); cell(X[2], y, X[3] - X[2], rh, '합계', true);
+      b.cols.forEach((c, i) => cell(colX(3 + i), y, i === n - 1 ? xr(0) - colX(3 + i) : X[4 + i] - X[3 + i], rh, c, true));
+      ['최고', '최저', '평균'].forEach((c, k) => cell(xr(k), y, xr(k + 1) - xr(k), rh, c, true)); y += rh;
+      cell(X[0], y, X[1] - X[0], rh * 2, b.name, true); cell(X[1], y, X[2] - X[1], rh, '면적(㎡)', true); cell(X[1], y + rh, X[2] - X[1], rh, '구성비(%)', true);
+      cell(X[2], y, X[3] - X[2], rh, b.total); cell(X[2], y + rh, X[3] - X[2], rh, '100.0');
+      b.area.forEach((v, i) => cell(colX(3 + i), y, i === n - 1 ? xr(0) - colX(3 + i) : X[4 + i] - X[3 + i], rh, v));
+      b.pct.forEach((v, i) => cell(colX(3 + i), y + rh, i === n - 1 ? xr(0) - colX(3 + i) : X[4 + i] - X[3 + i], rh, v));
+      [b.mx, b.mn, b.av].forEach((v, k) => cell(xr(k), y, xr(k + 1) - xr(k), rh * 2, v)); y += rh * 2;
+    });
+    x.textAlign = 'left'; x.font = (fs - 1) + 'px ' + FONT; x.fillText('주) GIS를 이용한 분석으로 면적의 오차가 있을 수 있음', 2, y + rh / 2 + 2);
+    cv.toBlob(bl => App.downloadBlob(bl, '표고경사분석_표.png'), 'image/png');
+  }
+  // 표고분석도·경사분석도를 지금 출력 설정(용지 크기·축척·요소)으로 각각 그려 좌우로 붙여 한 장으로
+  async function exportPair() {
+    if (!state) return App.toast('먼저 분석을 실행하세요.', 'warn');
+    if (!App.layout || !App.layout.renderCanvas) return;
+    const o = O(), prev = o.view, btn = $('#btnTerPair'), msg = $('#terPairMsg'); btn.disabled = true; msg.hidden = false; msg.className = 'progress';
+    try {
+      const out = [];
+      for (const v of ['elev', 'slope']) { o.view = v; paint(); await new Promise(r => setTimeout(r, 400)); msg.textContent = (v === 'elev' ? '표고분석도' : '경사분석도') + ' 그리는 중...'; out.push(await App.layout.renderCanvas()); }
+      const dpi = out[0].width / ((App.layout.getL().pw || 297) / 25.4), gap = Math.round(dpi / 25.4 * (Number(o.gap) || 4));
+      const cv = document.createElement('canvas'); cv.width = out[0].width * 2 + gap; cv.height = out[0].height; const x = cv.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(out[0], 0, 0); x.drawImage(out[1], out[0].width + gap, 0);
+      const bl = await new Promise((ok, no) => cv.toBlob(b => (b ? ok(b) : no(new Error('JPEG 생성 실패'))), 'image/jpeg', 0.95));
+      App.downloadBlob(bl, '표고경사분석도.jpg'); msg.textContent = '저장했습니다 (' + cv.width + '×' + cv.height + 'px)';
+    } catch (e) { msg.className = 'progress err'; msg.textContent = '저장 실패: ' + e.message; }
+    finally { o.view = prev; paint(); document.querySelectorAll('[data-terview]').forEach(b => b.classList.toggle('on', b.dataset.terview === o.view)); btn.disabled = false; }
+  }
   // ------------------------------------------------------------ 지도 (분석도 그림 + 등고선)
   let imgSrc = null, imgKey = '';
   function paint() {
@@ -416,6 +473,8 @@
     $('#terSBr').addEventListener('change', e => { o.sBreaks = e.target.value; recls(); });
     $('#btnTerRun').addEventListener('click', run);
     $('#btnTerCopy').addEventListener('click', copyTable);
+    $('#btnTerPng').addEventListener('click', tablePng);
+    $('#btnTerPair').addEventListener('click', exportPair);
     const vb = () => document.querySelectorAll('[data-terview]').forEach(b => b.classList.toggle('on', b.dataset.terview === o.view));
     document.querySelectorAll('[data-terview]').forEach(b => b.addEventListener('click', () => { o.view = b.dataset.terview; vb(); App.saveOpts(); paint(); }));
     vb();

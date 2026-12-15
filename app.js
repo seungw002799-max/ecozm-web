@@ -373,12 +373,26 @@ const ESRI = {
   esri_sat: ['Esri 위성', 'World_Imagery', 19, 'img'],
   esri_sathy: ['Esri 위성 + 지명', 'World_Imagery', 19, 'img', 'Reference/World_Boundaries_and_Places'],
   osm: ['OpenStreetMap', null, 19, 'osm'],
+  osm_nolab: ['OSM 스타일 (글자 없음)', null, 19, 'vt'],   // OpenFreeMap 벡터 타일(OSM 자료, 키 없음)에서 글자 층만 빼고 그림
 };
 function esriSource(svc, maxZ, hf, zdir) {
-  const osm = svc == null;   // OpenStreetMap 표준 타일 (z/x/y 순서)
-  const url = osm ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' : `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, attributions = osm ? '© OpenStreetMap contributors' : 'Esri';
+  const osm = svc == null, carto = /^carto:/.test(svc || '');   // OpenStreetMap 표준 타일 / CARTO(OSM 자료, 글자 없음) (z/x/y 순서)
+  const url = osm ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' : carto ? `https://{a-d}.basemaps.cartocdn.com/rastertiles/${svc.slice(6)}/{z}/{x}/{y}.png` : `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`;
+  const attributions = osm ? '© OpenStreetMap contributors' : carto ? '© OpenStreetMap contributors © CARTO' : 'Esri';
   if (hf) return new ol.source.XYZ({ url, attributions, crossOrigin: 'anonymous', zDirection: zdir || 0, tileGrid: ol.tilegrid.createXYZ({ tileSize: Math.max(64, Math.round(256 / hf)), maxZoom: maxZ }) });
   return new ol.source.XYZ({ url, attributions, maxZoom: maxZ, crossOrigin: 'anonymous' });
+}
+let ofmStyle = null;
+function noLabelStyle() {   // OpenFreeMap Liberty 스타일에서 글자·기호(symbol), 3D 건물, 다른 원천(래스터) 층을 뺌
+  if (!ofmStyle) ofmStyle = (async () => {
+    await window.loadLibScript(['vendor/olms.js', 'https://cdn.jsdelivr.net/npm/ol-mapbox-style@13/dist/olms.js']);
+    const st = await (await fetch('https://tiles.openfreemap.org/styles/liberty')).json();
+    st.layers = st.layers.filter(l => l.type !== 'symbol' && l.type !== 'fill-extrusion' && (l.type === 'background' || l.source === 'openmaptiles'));
+    Object.keys(st.sources).forEach(k => { if (k !== 'openmaptiles') delete st.sources[k]; });
+    delete st.glyphs; delete st.sprite;
+    return st;
+  })().catch(e => { ofmStyle = null; throw e; });
+  return ofmStyle;
 }
 function tileSource(layer, ext, proxy, hf, zdir) {
   const key = App.cfg.vworldKey;
@@ -392,6 +406,7 @@ App.createLayerSet = function (getScale, live) {
   const set = { baseKey: null };
   set.base = new ol.layer.Tile({ visible: false, zIndex: 0 });
   set.label = new ol.layer.Tile({ visible: false, zIndex: 1 });
+  set.vbase = new ol.layer.VectorTile({ visible: false, zIndex: 0, declutter: false });   // 벡터 배경지도 (OSM 스타일 글자 없음)
   set.around = new ol.layer.VectorImage({ imageRatio: 1.5,
     source: App.src.around, zIndex: 2,
     // 주변 생태자연도: 3등급(흰색)은 '흰색(3등급) 투명도', 나머지는 '생태자연도 투명도'
@@ -453,7 +468,7 @@ App.createLayerSet = function (getScale, live) {
   set.terrain = new ol.layer.Image({ zIndex: 2.58, visible: false });   // 지형 분석 (terrain.js): 표고·경사 분석도
   set.terrainCt = new ol.layer.Vector({ zIndex: 2.59, visible: false });   // 지형 분석: 등고선
   if (App.terrainHook) App.terrainHook(set, getScale); else (App._terPending = App._terPending || []).push([set, getScale]);
-  set.layers = [set.base, set.label, set.lc, set.terrain, set.terrainCt, set.ecvam, set.slide, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
+  set.layers = [set.base, set.vbase, set.label, set.lc, set.terrain, set.terrainCt, set.ecvam, set.slide, set.around, set.inside, set.prot, set.target, set.admin, set.pick, set.sites, set.arrows, set.flow, set.meas];
   set.errors = 0;
   set.refresh = function (over) {
     const o = Object.assign({}, App.opts, over || {});
@@ -475,13 +490,19 @@ App.createLayerSet = function (getScale, live) {
     set.around.setOpacity(1);   // 등급별 투명도는 스타일에서 적용
     set.inside.setOpacity(1);   // 내부는 스타일에서 등급별로 투명도 적용
     set.sites.setOpacity(o.opS == null ? 1 : Number(o.opS));
-    set.base.setOpacity(o.opB == null ? 1 : Number(o.opB));   // 배경지도 투명도   // 올린 도면(경계선) 투명도
+    set.base.setOpacity(o.opB == null ? 1 : Number(o.opB)); set.vbase.setOpacity(o.opB == null ? 1 : Number(o.opB));   // 배경지도 투명도   // 올린 도면(경계선) 투명도
     const key = [o.basemap, o.proxy ? 1 : 0, App.cfg.vworldKey || '', set.expPr || 0].join('|');
     if (key !== set.baseKey) {
       set.baseKey = key;
       const hasKey = !!App.cfg.vworldKey;
       let b = null, l = null;
-      if (ESRI[o.basemap]) {
+      set.vbase.setVisible(false);
+      if (ESRI[o.basemap] && ESRI[o.basemap][3] === 'vt') {
+        const myKey = key;
+        noLabelStyle().then(st => { if (set.baseKey !== myKey) return; if (!set.vbaseOn) { set.vbaseOn = window.olms.applyStyle(set.vbase, st, 'openmaptiles'); } return set.vbaseOn; })
+          .then(() => { if (set.baseKey === myKey) set.vbase.setVisible(true); })
+          .catch(e => { console.error(e); if (live) toast('OSM 스타일 지도를 불러오지 못했습니다: ' + e.message, 'warn'); });
+      } else if (ESRI[o.basemap]) {
         const ep = set.expPr || 0, tf = ep ? 1 / ep : 0, sf = ep ? 1 : 0, E = ESRI[o.basemap];
         b = esriSource(E[1], E[2], E[3] === 'img' ? sf : tf, E[3] === 'img' ? -1 : 0);
         if (E[4]) l = esriSource(E[4], 19, tf);
@@ -506,7 +527,7 @@ App.createLayerSet = function (getScale, live) {
     }
   };
   set.changed = () => { set.around.changed(); set.inside.changed(); set.prot.changed(); set.sites.changed(); set.arrows.changed(); if (set.pick) set.pick.changed(); if (set.admin) set.admin.changed(); };
-  set.tileSources = () => [set.base.getSource(), set.label.getSource()].filter(Boolean);
+  set.tileSources = () => [set.base.getSource(), set.label.getSource(), set.vbase.getVisible() ? set.vbase.getSource() : null].filter(Boolean);
   if (live) { App.liveSets.push(set); if (App.guardTilesSoon) App.guardTilesSoon(); }
   return set;
 };

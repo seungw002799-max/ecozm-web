@@ -372,18 +372,11 @@ function siteStyle(cat, s, op) {
 const ESRI = {
   esri_sat: ['Esri 위성', 'World_Imagery', 19, 'img'],
   esri_sathy: ['Esri 위성 + 지명', 'World_Imagery', 19, 'img', 'Reference/World_Boundaries_and_Places'],
-  esri_street: ['Esri 도로지도', 'World_Street_Map', 19],
-  esri_topo: ['Esri 지형도', 'World_Topo_Map', 19],
-  esri_natgeo: ['Esri 내셔널지오그래픽', 'NatGeo_World_Map', 16],
-  esri_terrain: ['Esri 지형 바탕', 'World_Terrain_Base', 13],
-  esri_relief: ['Esri 음영기복', 'World_Shaded_Relief', 13],
-  esri_hill: ['Esri 산 음영 (Hillshade)', 'Elevation/World_Hillshade', 16],
-  esri_physical: ['Esri 자연지도 (축척 작을 때만)', 'World_Physical_Map', 8],
-  esri_ocean: ['Esri 해양', 'Ocean/World_Ocean_Base', 13],
-  esri_dark: ['Esri 어두운 회색', 'Canvas/World_Dark_Gray_Base', 16],
+  osm: ['OpenStreetMap', null, 19, 'osm'],
 };
 function esriSource(svc, maxZ, hf, zdir) {
-  const url = `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, attributions = 'Esri';
+  const osm = svc == null;   // OpenStreetMap 표준 타일 (z/x/y 순서)
+  const url = osm ? 'https://tile.openstreetmap.org/{z}/{x}/{y}.png' : `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, attributions = osm ? '© OpenStreetMap contributors' : 'Esri';
   if (hf) return new ol.source.XYZ({ url, attributions, crossOrigin: 'anonymous', zDirection: zdir || 0, tileGrid: ol.tilegrid.createXYZ({ tileSize: Math.max(64, Math.round(256 / hf)), maxZoom: maxZ }) });
   return new ol.source.XYZ({ url, attributions, maxZoom: maxZ, crossOrigin: 'anonymous' });
 }
@@ -554,7 +547,7 @@ const SLD = (lab, k) => `<div class="slider" data-row="${k}"><span>${lab}</span>
 function buildMapOpts(el, parts) {
   let h = '';
   if (parts !== 'eco') h += `<label class="field"><span>배경지도</span><select data-opt="basemap">
-      <option value="base">일반지도</option><option value="white">백지도 (글자 적음)</option><option value="sat">위성지도</option><option value="none">흰색 배경</option><optgroup label="Esri (확인용)">${Object.entries(ESRI).map(([k, v]) => '<option value="' + k + '">' + v[0] + '</option>').join('')}</optgroup></select></label>` + SLD('배경지도 불투명도', 'opB');
+      <option value="base">일반지도</option><option value="white">백지도 (글자 적음)</option><option value="sat">위성지도</option><option value="none">흰색 배경</option><optgroup label="해외 지도 (확인용)">${Object.entries(ESRI).map(([k, v]) => '<option value="' + k + '">' + v[0] + '</option>').join('')}</optgroup></select></label>` + SLD('배경지도 불투명도', 'opB');
   if (parts !== 'base') h += SLD('생태자연도 불투명도', 'opA') + SLD('흰색(3등급) 불투명도', 'opI');
   if (parts === 'all') h += SLD('평가지도 불투명도', 'opE');
   if (parts !== 'eco') h += SLD('도면 불투명도(선)', 'opS');

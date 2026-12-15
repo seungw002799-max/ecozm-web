@@ -27,7 +27,7 @@
   const SLOPE_COLS = ['#1a9850', '#66bd63', '#a6d96a', '#d9ef8b', '#fee08b', '#fdae61', '#f46d43', '#d73027', '#a50026', '#7f0020'];
 
   const O = () => { const o = App.opts.terrain = App.opts.terrain || {};
-    if (!o.cell) o.cell = 5; if (o.margin == null) o.margin = 50; if (!o.view) o.view = 'elev'; if (o.eInt == null) o.eInt = '';
+    if (!o.cell) o.cell = 5; if (!o.method) o.method = 'exact'; if (o.margin == null) o.margin = 50; if (!o.view) o.view = 'elev'; if (o.eInt == null) o.eInt = '';
     if (!o.sBreaks) o.sBreaks = '5,10,15,20,25'; if (o.clip == null) o.clip = false; if (o.ct == null) o.ct = false; if (o.op == null) o.op = 0.85; return o; };
   let files = [];      // { id, name, crs: 'auto'|EPSG, autoCrs, layers: { name: {lines, pts, zmin, zmax, zs:Set, on} }, lines: [{layer, c: [x,y,z,...]}], pts: [{layer,x,y,z}] }
   let state = null;    // 계산 결과
@@ -205,7 +205,18 @@
       sites.forEach(s => { const g = rd.read(s.geometry); byCat[s.category] = byCat[s.category] ? byCat[s.category].union(g) : g; });
       let all = null; Object.values(byCat).forEach(g => { all = all ? all.union(g) : g; });
       const cs = Math.max(0.5, Number(o.cell) || 5), m = Math.max(0, Number(o.margin) || 0), e = all.getEnvelopeInternal();
-      const bb = [Math.floor((e.getMinX() - m) / cs) * cs, Math.floor((e.getMinY() - m) / cs) * cs, Math.ceil((e.getMaxX() + m) / cs) * cs, Math.ceil((e.getMaxY() + m) / cs) * cs];
+      const qg = o.method === 'qgis';
+      // QGIS 방식: TIN 보간 '범위 = 지형 레이어' 처럼 격자 원점을 지형 레이어 범위 왼쪽 위(최소 X, 최대 Y)에 맞춤
+      let gx = 0, gy = 0;
+      if (qg) { let mnx = Infinity, mxy = -Infinity;
+        for (const f of files) { const key = crsOf(f), def = (CRS.find(c => c[0] === key) || CRS[0])[2], cv = key === 'EPSG:5186' ? null : proj4(def, T5186);
+          let fx = Infinity, fy = -Infinity;
+          for (const ln of f.lines) { const ly = f.layers[ln.layer]; if (!ly || !ly.on) continue; const c = ln.c; for (let i = 0; i < c.length; i += 3) { if (!c[i + 2]) continue; if (c[i] < fx) fx = c[i]; if (c[i + 1] > fy) fy = c[i + 1]; } }
+          for (const pt of f.pts) { const ly = f.layers[pt.layer]; if (!ly || !ly.on || !pt.z) continue; if (pt.x < fx) fx = pt.x; if (pt.y > fy) fy = pt.y; }
+          if (!isFinite(fx)) continue; const q = cv ? cv.forward([fx, fy]) : [fx, fy]; if (q[0] < mnx) mnx = q[0]; if (q[1] > mxy) mxy = q[1]; }
+        if (isFinite(mnx)) { gx = mnx; gy = mxy; } }
+      const sx = v => gx + Math.floor((v - gx) / cs) * cs, cx_ = v => gx + Math.ceil((v - gx) / cs) * cs, sy = v => gy + Math.floor((v - gy) / cs) * cs, cy_ = v => gy + Math.ceil((v - gy) / cs) * cs;
+      const bb = [sx(e.getMinX() - m), sy(e.getMinY() - m), cx_(e.getMaxX() + m), cy_(e.getMaxY() + m)];
       const nx = Math.round((bb[2] - bb[0]) / cs), ny = Math.round((bb[3] - bb[1]) / cs);
       if (nx * ny > 6e6) throw new Error(`격자가 너무 많습니다 (${nx}×${ny}). 격자 크기를 키우거나 주변 여유를 줄이세요.`);
       // 1) 등고선·표고점 점 모으기 (분석 범위 + 지지 범위 300m)
@@ -279,6 +290,7 @@
         const j0 = Math.max(0, Math.floor((bb[3] - ge.getMaxY()) / cs)), j1 = Math.min(ny - 1, Math.floor((bb[3] - ge.getMinY()) / cs));
         for (let j = j0; j <= j1; j++) { for (let i = i0; i <= i1; i++) {
           const x = bb[0] + i * cs, y = bb[3] - (j + 1) * cs, cell = gf.toGeometry(new jsts.geom.Envelope(x, x + cs, y, y + cs));
+          if (qg) { const pt = gf.createPoint(new jsts.geom.Coordinate(x + cs / 2, y + cs / 2)); if (pg ? pg.contains(pt) : g.contains(pt)) { cov[j * nx + i] = cs * cs; anyCov[j * nx + i] = 1; } continue; }   // QGIS 마스크 자르기: 칸 가운데가 안에 든 칸만
           if (pg ? !pg.intersects(cell) : !g.intersects(cell)) continue;
           cov[j * nx + i] = (pg ? pg.containsProperly(cell) : g.contains(cell)) ? cs * cs : g.intersection(cell).getArea(); anyCov[j * nx + i] = 1; }
           if (j % 50 === 0) { msg.textContent = `${cat} 경계로 자르는 중... ${Math.round((j - j0) / Math.max(1, j1 - j0) * 100)}%`; await tick(); } }
@@ -289,7 +301,7 @@
       if (!isFinite(lo)) throw new Error('사업지구 안에 만들어진 표고가 없습니다. 등고선이 사업지구를 덮는지 확인하세요.');
       // 분석 범위 3857 다각형 (지도에서 사업지구 밖 잘라내기용)
       const fmt = new ol.format.GeoJSON(), clip3857 = fmt.readGeometry(new jsts.io.GeoJSONWriter().write(all), { dataProjection: 'EPSG:5186', featureProjection: 'EPSG:3857' });
-      state = { bb, nx, ny, cs, dem, slope, cats, lo, hi, cover, nPts: P.length / 2, zeroSkip, clip3857, ctLines, ver: Date.now() };
+      state = { method: qg ? 'qgis' : 'exact', bb, nx, ny, cs, dem, slope, cats, lo, hi, cover, nPts: P.length / 2, zeroSkip, clip3857, ctLines, ver: Date.now() };
       App.terrainState = () => state;
       makeCt(); compute(); render(); paint();
       msg.textContent = `완료: 점 ${state.nPts.toLocaleString()}개로 삼각망 → ${cs}m 격자 ${nx}×${ny}` + (cover ? '' : ' · 주의: 등고선이 사업지구를 다 덮지 못함');
@@ -308,6 +320,7 @@
         const z = s.dem[k], sl = s.slope[k]; if (isNaN(z)) { nod += w; continue; }
         A += w; sz += z * w; ss += sl * w; if (z < zmin) zmin = z; if (z > zmax) zmax = z; if (sl > smax) smax = sl; if (sl < smin) smin = sl;
         const ei = clsOf(ec, z), si = clsOf(sc, sl); if (ei >= 0) ea[ei] += w; if (si >= 0) sa[si] += w; }
+      if (s.method === 'qgis' && A + nod > 0) { const f = c.area / (A + nod); for (let i = 0; i < ea.length; i++) ea[i] *= f; for (let i = 0; i < sa.length; i++) sa[i] *= f; A *= f; nod *= f; }   // 칸 개수 면적을 구역면적에 맞게 비례 배분
       return { cat, area: c.area, A, nod, zmin, zmax, zmean: A ? sz / A : NaN, smean: A ? ss / A : NaN, smax, smin, ea, sa };
     });
   }
@@ -332,7 +345,7 @@
        <tr><th>구성비(%)</th><td>100.0</td>${b.pct.map(v => '<td>' + v + '</td>').join('')}</tr>`).join('') + '</table>' +
       (t.nod >= 0.05 ? `<div class="hint warn">등고선이 없는 곳 ${f1n(t.nod)}㎡는 구간 면적에서 빠졌습니다</div>` : '') + '</div>').join('') +
       '<div class="hint">주) GIS를 이용한 분석으로 면적의 오차가 있을 수 있음</div>' +
-      `<ul class="bullets"><li>등고선·표고점 → 삼각망(TIN) 보간 → ${state.cs}m 격자 DEM → 경사(Horn 방식)</li><li>면적은 격자 칸을 경계로 잘라 걸친 만큼 계산</li>${state.zeroSkip ? `<li>높이 값이 0인 꼭짓점 ${state.zeroSkip.toLocaleString()}개는 뺐습니다</li>` : ''}</ul>`;
+      `<ul class="bullets"><li>등고선·표고점 → 삼각망(TIN) 보간 → ${state.cs}m 격자 DEM → 경사(Horn 방식)</li>${state.method === 'qgis' ? '<li>QGIS 방식: 격자 원점을 지형 레이어 범위에 맞추고, 칸 가운데가 사업지구 안에 든 칸만 세어 구역면적에 맞게 비례 배분</li>' : '<li>면적은 격자 칸을 경계로 잘라 걸친 만큼 계산</li>'}${state.zeroSkip ? `<li>높이 값이 0인 꼭짓점 ${state.zeroSkip.toLocaleString()}개는 뺐습니다</li>` : ''}</ul>`;
   }
   function copyTable() {
     const m = model(); if (!m) return;
@@ -468,6 +481,7 @@
     $('#terFiles').addEventListener('click', e => { const b = e.target.closest('[data-terdel]'); if (!b) return; files = files.filter(x => String(x.id) !== b.dataset.terdel); renderFiles(); });
     $('#terCell').value = String(o.cell); $('#terMargin').value = o.margin; $('#terEInt').value = o.eInt; $('#terSBr').value = o.sBreaks;
     $('#terCell').addEventListener('change', e => { o.cell = Number(e.target.value) || 5; App.saveOpts(); });
+    const mt = $('#terMethod'); if (mt) { mt.value = o.method; mt.addEventListener('change', e => { o.method = e.target.value; if (o.method === 'qgis' && o.cell !== 10) { o.cell = 10; $('#terCell').value = '10'; App.toast('QGIS 방식은 블로그 설정대로 격자 10m로 맞췄습니다. 필요하면 바꾸세요.'); } App.saveOpts(); }); }
     $('#terMargin').addEventListener('change', e => { o.margin = Math.max(0, Number(e.target.value) || 0); App.saveOpts(); });
     const recls = () => { App.saveOpts(); if (state) { compute(); render(); paint(); } };
     $('#terEInt').addEventListener('change', e => { o.eInt = e.target.value === '' ? '' : Math.max(0, Number(e.target.value) || 0) || ''; recls(); });

@@ -131,7 +131,7 @@ async function fetchJsonRetry(url, tries, ms) {
 // ============================================================ 2. 설정 / 옵션 저장
 function loadLocal() {
   try { Object.assign(App.opts, JSON.parse(localStorage.getItem('ecoOpts') || '{}')); } catch (e) { /* 무시 */ }
-  if (!['base', 'white', 'sat', 'none'].includes(App.opts.basemap)) App.opts.basemap = 'base';
+  if (!['base', 'white', 'sat', 'none'].includes(App.opts.basemap) && !ESRI[App.opts.basemap]) App.opts.basemap = 'base';
   if (!App.opts.opIv2) { App.opts.opI = 0; App.opts.opIv2 = 1; }   // 흰색(3등급) 기본 0%: 처음 보면 1·2등급만 보이도록 (한 번만 적용)
   App.opts.mode = 'both';
   try {
@@ -368,6 +368,25 @@ function siteStyle(cat, s, op) {
 }
 
 // 출력(JPEG·PDF)용: hf = 타일 한 장을 그릴 크기 배율(256/hf px), zdir = -1 이면 중간 배율에서 더 자세한 타일 선택
+// Esri 배경지도 (ArcGIS Online 타일, 키 없이 사용. 확인용: 군부대 등 국내 지도에서 가려진 곳도 보임)
+const ESRI = {
+  esri_sat: ['Esri 위성', 'World_Imagery', 19, 'img'],
+  esri_sathy: ['Esri 위성 + 지명', 'World_Imagery', 19, 'img', 'Reference/World_Boundaries_and_Places'],
+  esri_street: ['Esri 도로지도', 'World_Street_Map', 19],
+  esri_topo: ['Esri 지형도', 'World_Topo_Map', 19],
+  esri_natgeo: ['Esri 내셔널지오그래픽', 'NatGeo_World_Map', 16],
+  esri_terrain: ['Esri 지형 바탕', 'World_Terrain_Base', 13],
+  esri_relief: ['Esri 음영기복', 'World_Shaded_Relief', 13],
+  esri_hill: ['Esri 산 음영 (Hillshade)', 'Elevation/World_Hillshade', 16],
+  esri_physical: ['Esri 자연지도 (축척 작을 때만)', 'World_Physical_Map', 8],
+  esri_ocean: ['Esri 해양', 'Ocean/World_Ocean_Base', 13],
+  esri_dark: ['Esri 어두운 회색', 'Canvas/World_Dark_Gray_Base', 16],
+};
+function esriSource(svc, maxZ, hf, zdir) {
+  const url = `https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, attributions = 'Esri';
+  if (hf) return new ol.source.XYZ({ url, attributions, crossOrigin: 'anonymous', zDirection: zdir || 0, tileGrid: ol.tilegrid.createXYZ({ tileSize: Math.max(64, Math.round(256 / hf)), maxZoom: maxZ }) });
+  return new ol.source.XYZ({ url, attributions, maxZoom: maxZ, crossOrigin: 'anonymous' });
+}
 function tileSource(layer, ext, proxy, hf, zdir) {
   const key = App.cfg.vworldKey;
   const url = proxy ? `/tile/vworld/${layer}/{z}/{y}/{x}.${ext}` : `https://api.vworld.kr/req/wmts/1.0.0/${key}/${layer}/{z}/{y}/{x}.${ext}`;
@@ -446,7 +465,7 @@ App.createLayerSet = function (getScale, live) {
   set.refresh = function (over) {
     const o = Object.assign({}, App.opts, over || {});
     // 표시 방식은 '주변 전체 + 사업지구 내부' 하나로 고정, 투명도는 하나로 통일
-    if (!['base', 'white', 'sat', 'none'].includes(o.basemap)) o.basemap = App.opts.basemap = 'base';
+    if (!['base', 'white', 'sat', 'none'].includes(o.basemap) && !ESRI[o.basemap]) o.basemap = App.opts.basemap = 'base';
     // 주제(생태자연도 / 보호구역)에 따라 레이어 표시
     const eco = App.theme === 'eco';
     set.around.setVisible(eco);
@@ -469,7 +488,11 @@ App.createLayerSet = function (getScale, live) {
       set.baseKey = key;
       const hasKey = !!App.cfg.vworldKey;
       let b = null, l = null;
-      if (o.basemap !== 'none') {
+      if (ESRI[o.basemap]) {
+        const ep = set.expPr || 0, tf = ep ? 1 / ep : 0, sf = ep ? 1 : 0, E = ESRI[o.basemap];
+        b = esriSource(E[1], E[2], E[3] === 'img' ? sf : tf, E[3] === 'img' ? -1 : 0);
+        if (E[4]) l = esriSource(E[4], 19, tf);
+      } else if (o.basemap !== 'none') {
         if (!hasKey) { b = new ol.source.OSM(); }
         // 출력(set.expPr = DPI/96): 영상은 원본 화소 그대로(더 자세한 타일), 글자가 든 지도는 화면과 같은 글자 크기가 되게 타일을 키워서 그림
         const ep = set.expPr || 0, tf = ep ? 1 / ep : 0, sf = ep ? 1 : 0;
@@ -531,7 +554,7 @@ const SLD = (lab, k) => `<div class="slider" data-row="${k}"><span>${lab}</span>
 function buildMapOpts(el, parts) {
   let h = '';
   if (parts !== 'eco') h += `<label class="field"><span>배경지도</span><select data-opt="basemap">
-      <option value="base">일반지도</option><option value="white">백지도 (글자 적음)</option><option value="sat">위성지도</option><option value="none">흰색 배경</option></select></label>` + SLD('배경지도 불투명도', 'opB');
+      <option value="base">일반지도</option><option value="white">백지도 (글자 적음)</option><option value="sat">위성지도</option><option value="none">흰색 배경</option><optgroup label="Esri (확인용)">${Object.entries(ESRI).map(([k, v]) => '<option value="' + k + '">' + v[0] + '</option>').join('')}</optgroup></select></label>` + SLD('배경지도 불투명도', 'opB');
   if (parts !== 'base') h += SLD('생태자연도 불투명도', 'opA') + SLD('흰색(3등급) 불투명도', 'opI');
   if (parts === 'all') h += SLD('평가지도 불투명도', 'opE');
   if (parts !== 'eco') h += SLD('도면 불투명도(선)', 'opS');

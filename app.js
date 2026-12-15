@@ -935,6 +935,17 @@ function renderTable() {
     h += `<tr class="sum"><td class="cat">계</td><td>${fmt(r.total)}</td><td>${fmt(100)}</td></tr>`;
   });
   $('#areaTable').innerHTML = h;
+  // 큰 숫자 카드: 구분별 면적 + 등급 비율 막대
+  { let st = $('#areaStats'); const tw = $('#areaTable').closest('.table-wrap');
+    if (!st && tw) { st = document.createElement('div'); st.id = 'areaStats'; st.className = 'stat-cards'; tw.parentNode.insertBefore(st, tw); }
+    const GC = { '1': '#1c9a1c', '2': '#8ccf4d', '3': '#e9edf1', none: '#c4cad1' };
+    if (st) st.innerHTML = m.rows.map(r => {
+      const parts = m.cols.map((c, i) => ({ k: c.key, lab: c.label, v: r.vals[i], p: pct(r.vals[i], r.total) })).filter(x => x.v > 0);
+      const ha = r.total / 10000;
+      return `<div class="stat-card"><div class="sc-top"><span class="sc-cat">${esc(r.category)}</span><span class="sc-big">${fmt(r.total)}<small>㎡</small></span><span class="sc-sub">${ha.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} ha</span></div>
+        <div class="sc-bar">${parts.map(x => `<span style="width:${Math.max(x.p, 0.6)}%;background:${GC[x.k] || '#c4cad1'}" title="${esc(x.lab)} ${fmt(x.p)}%"></span>`).join('')}</div>
+        <div class="sc-leg">${m.cols.map((c, i) => `<span><i style="background:${GC[c.key] || '#c4cad1'}"></i>${esc(c.label)} <b>${fmt(pct(r.vals[i], r.total))}%</b></span>`).join('')}</div></div>`;
+    }).join(''); }
   // 면적 보정 입력칸 (구분별)
   const tg = App.opts.areaTarget || {};
   $('#areaFix').innerHTML = m.rows.map(r => `<div class="fix-row">

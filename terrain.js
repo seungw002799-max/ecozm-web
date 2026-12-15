@@ -290,6 +290,7 @@
       // 분석 범위 3857 다각형 (지도에서 사업지구 밖 잘라내기용)
       const fmt = new ol.format.GeoJSON(), clip3857 = fmt.readGeometry(new jsts.io.GeoJSONWriter().write(all), { dataProjection: 'EPSG:5186', featureProjection: 'EPSG:3857' });
       state = { bb, nx, ny, cs, dem, slope, cats, lo, hi, cover, nPts: P.length / 2, zeroSkip, clip3857, ctLines, ver: Date.now() };
+      App.terrainState = () => state;
       makeCt(); compute(); render(); paint();
       msg.textContent = `완료: 점 ${state.nPts.toLocaleString()}개로 삼각망 → ${cs}m 격자 ${nx}×${ny}` + (cover ? '' : ' · 주의: 등고선이 사업지구를 다 덮지 못함');
       if (!cover) msg.className = 'progress err';

@@ -203,10 +203,60 @@
     try { return new TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { /* CP949 */ }
     return new TextDecoder('euc-kr').decode(u8);
   }
+  // 안 쓰는 블록 정의 건너뛰기 (CAD 의 PURGE 와 같음). 도면에 삽입(INSERT)되지 않는 블록이 파일 대부분을 차지하는 경우가 많음
+  // (예: 바탕 수치지형도를 블록으로 넣어 두고 지운 도면 421MB -> 21MB). 바이트 그대로 줄 단위로 훑어 빠르게 처리
+  function purgeDxf(u8) {
+    const n = u8.length, lat = (a, b) => { let s = ''; for (let i = a; i < b; i++) s += String.fromCharCode(u8[i]); return s; };
+    // 줄 끝 위치를 따라가며 (그룹코드, 값) 쌍을 차례로 넘김
+    function walk(cb) {
+      let p = 0;
+      while (p < n) {
+        const ls = p; let e1 = u8.indexOf(10, p); if (e1 < 0) e1 = n;
+        let a = ls, b = e1; while (a < b && (u8[a] === 32 || u8[a] === 9)) a++; while (b > a && (u8[b - 1] === 13 || u8[b - 1] === 32 || u8[b - 1] === 9)) b--;
+        let code = 0, ok = b > a; for (let i = a; i < b; i++) { const d = u8[i] - 48; if (d < 0 || d > 9) { ok = false; break; } code = code * 10 + d; }
+        const vs = e1 + 1; let e2 = u8.indexOf(10, vs); if (e2 < 0) e2 = n;
+        if (ok && (code === 0 || code === 2)) { let c = vs, d = e2; while (c < d && (u8[c] === 32 || u8[c] === 9)) c++; while (d > c && (u8[d - 1] === 13 || u8[d - 1] === 32 || u8[d - 1] === 9)) d--; if (d - c <= 512) cb(code, lat(c, d), ls); }
+        p = e2 + 1;
+      }
+    }
+    // 1) 어떤 블록이 쓰이는지 (ENTITIES 에서 삽입된 블록 + 그 안에서 다시 삽입된 블록)
+    let sec = null, want = false, cur = null, bname = null, awaitName = false;
+    const top = new Set(), kids = new Map(), INS = new Set(['INSERT', 'DIMENSION', 'MINSERT', 'ACAD_TABLE']);
+    walk((code, v) => {
+      if (code === 0) { if (v === 'SECTION') want = true; else if (v === 'ENDSEC') sec = null; cur = v; if (sec === 'BLOCKS' && v === 'BLOCK') { bname = null; awaitName = true; } return; }
+      if (want) { sec = v; want = false; return; }
+      if (sec === 'BLOCKS' && awaitName) { bname = v; awaitName = false; return; }
+      if (INS.has(cur)) { if (sec === 'ENTITIES') top.add(v); else if (sec === 'BLOCKS' && bname != null) { if (!kids.has(bname)) kids.set(bname, new Set()); kids.get(bname).add(v); } cur = null; }
+    });
+    const keep = new Set(), st = [...top];
+    while (st.length) { const b = st.pop(); if (keep.has(b)) continue; keep.add(b); (kids.get(b) || []).forEach(k => st.push(k)); }
+    // 2) BLOCK 시작 위치마다 구간을 나눠 안 쓰는 블록 구간만 뺌
+    const cuts = []; sec = null; want = false; let bs = -1, nm = null; awaitName = false;
+    const close = end => { if (bs >= 0 && nm != null && !nm.startsWith('*') && !keep.has(nm)) cuts.push([bs, end]); bs = -1; nm = null; };
+    walk((code, v, ls) => {
+      if (code === 0 && v === 'SECTION') { want = true; return; }
+      if (want) { sec = v; want = false; return; }
+      if (sec !== 'BLOCKS') return;
+      if (code === 0 && v === 'BLOCK') { close(ls); bs = ls; awaitName = true; return; }
+      if (code === 0 && v === 'ENDSEC') { close(ls); sec = null; return; }
+      if (awaitName && code === 2) { nm = v; awaitName = false; }
+    });
+    const cutBytes = cuts.reduce((a, c) => a + c[1] - c[0], 0);
+    if (!cuts.length || cutBytes < n * 0.1) return { u8, dropped: 0 };
+    const out = new Uint8Array(n - cutBytes); let o = 0, p = 0;
+    for (const [a, b] of cuts) { out.set(u8.subarray(p, a), o); o += a - p; p = b; }
+    out.set(u8.subarray(p), o);
+    return { u8: out, dropped: cuts.length, mb: [n / 1048576, out.length / 1048576] };
+  }
   async function readDxf(buf) {
     await loadScript(CDN.dxf);
-    let dxf;
-    try { dxf = new window.DxfParser().parseSync(decodeText(buf)); } catch (e) { throw new Error('DXF 파일을 읽을 수 없습니다: ' + e.message); }
+    let dxf, pr = null;
+    try { pr = purgeDxf(new Uint8Array(buf)); if (pr.dropped) console.info('[DXF] 안 쓰는 블록 ' + pr.dropped + '개 건너뜀: ' + pr.mb[0].toFixed(1) + 'MB -> ' + pr.mb[1].toFixed(1) + 'MB'); } catch (e) { console.warn('[DXF] 블록 정리 건너뜀', e); pr = null; }
+    try { dxf = new window.DxfParser().parseSync(decodeText(pr && pr.dropped ? pr.u8 : buf)); }
+    catch (e) {
+      if (!(pr && pr.dropped)) throw new Error('DXF 파일을 읽을 수 없습니다: ' + e.message);
+      try { dxf = new window.DxfParser().parseSync(decodeText(buf)); } catch (e2) { throw new Error('DXF 파일을 읽을 수 없습니다: ' + e2.message); }   // 정리본이 안 읽히면 원본으로
+    }
     const blocks = {};
     Object.entries(dxf.blocks || {}).forEach(([name, b]) => {
       blocks[name] = { base: b.position || { x: 0, y: 0 }, entities: (b.entities || []).map(fromDxfEnt).filter(Boolean) };

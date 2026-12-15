@@ -126,8 +126,17 @@
     const up = UP[fid];
     if (!up) throw new Error('업로드 정보가 없습니다. 파일을 다시 올려 주세요.');
     const J0 = jst();
-    const sel = up.items.filter(it => !layers || !layers.length || layers.includes(it.layer));
+    let sel = up.items.filter(it => !layers || !layers.length || layers.includes(it.layer));
     if (!sel.length) throw new Error('선택한 레이어에 도형이 없습니다.');
+    // 본 도형 무리에서 멀리 떨어진 것(원점 근처 표·도곽, 반대편 사본 등)은 뺌: 도형 가운데의 중앙값에서 50km(도면 단위) 넘게 떨어진 것
+    if (sel.length >= 20) {
+      const cen = it => { const cs = it.type === 'Polygon' ? it.coords[0] : (it.type === 'Point' ? [it.coords] : it.coords); let x = 0, y = 0; cs.forEach(p => { x += p[0]; y += p[1]; }); return [x / cs.length, y / cs.length]; };
+      const C = sel.map(cen), med = a => { const s = a.slice().sort((p, q) => p - q); return s[s.length >> 1]; };
+      const mx = med(C.map(c => c[0])), my = med(C.map(c => c[1]));
+      const R = (Math.abs(mx) > 2e6 || Math.abs(my) > 5e6) ? 5e7 : 5e4;   // mm 단위 도면이면 50km = 5천만
+      const keep = sel.filter((it, i) => Math.hypot(C[i][0] - mx, C[i][1] - my) <= R);
+      if (keep.length >= sel.length * 0.5 && keep.length < sel.length) { up.strayDropped = sel.length - keep.length; sel = keep; } else up.strayDropped = 0;
+    }
     let b = [Infinity, Infinity, -Infinity, -Infinity];
     sel.forEach(it => { const cs = it.type === 'Polygon' ? it.coords[0] : (it.type === 'Point' ? [it.coords] : it.coords); cs.forEach(p => { b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }); });
     const tol = Math.max(Math.max(b[2] - b[0], b[3] - b[1]) * 1e-7, 1e-6);

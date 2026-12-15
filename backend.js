@@ -95,7 +95,12 @@
 
   // 선택 레이어 -> 폴리곤 (닫힌 선, 면, 흩어진 선 polygonize) 후 합치기. 좌표는 원본 * scale
   // 외곽선 모드: 선택한 모든 선·면을 gap 만큼 부풀려 합치고, 구멍을 메운 뒤 다시 gap 만큼 줄여 가장 바깥 윤곽만 남김
-  function outlineGeom(sel, gap) {
+  const OUTC = new Map();
+  function outlineGeom(sel, gap, key) {
+    if (key && OUTC.has(key)) return OUTC.get(key);
+    const r = outlineGeom0(sel, gap); if (key) { OUTC.clear(); OUTC.set(key, r); } return r;
+  }
+  function outlineGeom0(sel, gap) {
     const J0 = jst(), gs = [];
     sel.forEach(it => {
       if (it.type === 'Point') return;
@@ -103,7 +108,11 @@
     });
     if (!gs.length) throw new Error('선택한 레이어에 선이나 면이 없습니다.');
     const bp = new jsts.operation.buffer.BufferParameters(); bp.setQuadrantSegments(4);
-    const grown = jsts.operation.buffer.BufferOp.bufferOp(J0.fac.createGeometryCollection(gs), gap, bp);
+    // 빠르게: 선마다 단순화(틈 메우기 값의 1/4) -> 따로 부풀림 -> 단계적으로 합침. 한 번에 부풀리면 선이 수천 개일 때 몇 분 걸림
+    const DP = jsts.simplify.DouglasPeuckerSimplifier, bp2 = new jsts.operation.buffer.BufferParameters(); bp2.setQuadrantSegments(2);
+    const bufs = [];
+    for (const g of gs) { let s = g; try { s = DP.simplify(g, gap / 4); } catch (e) { /* 그대로 */ } if (s.isEmpty()) s = g; try { bufs.push(jsts.operation.buffer.BufferOp.bufferOp(s, gap, bp2)); } catch (e) { /* 무시 */ } }
+    const grown = J0.union(bufs);
     const shells = polys(grown).map(p => J0.fac.createPolygon(p.getExteriorRing().getCoordinates()));
     const out = jsts.operation.buffer.BufferOp.bufferOp(J0.union(shells), -gap, bp);
     const parts = polys(out);
@@ -124,7 +133,7 @@
     const tol = Math.max(Math.max(b[2] - b[0], b[3] - b[1]) * 1e-7, 1e-6);
     if (opt && opt.outline) {
       const gapOrig = Math.max(0.01, Number(opt.gap) || 5) / (scale || 1);   // m -> 도면 단위
-      const o = outlineGeom(sel, gapOrig);
+      const o = outlineGeom(sel, gapOrig, fid + '|' + (layers || []).join('\u0001') + '|' + gapOrig);
       let gj0 = J0.write(o.geom);
       if (scale !== 1) gj0 = mapCoords(gj0, p => [p[0] * scale, p[1] * scale]);
       return { gj: gj0, nOpen: 0, outline: { parts: o.parts, dropped: o.dropped } };

@@ -3,7 +3,6 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const EXCELJS = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
   const DEFCAT = [
     { k: '대기질', pre: 'A', shape: 'circle', color: '#ffffff' },
     { k: '소음진동', pre: 'NV', shape: 'circle', color: '#ffffff' },
@@ -153,9 +152,12 @@
   };
 
   // ------------------------------------------------------------ 탭 UI
+  const MC_OPEN = new Set();
   function renderCats() {
     const MODES = [['code', '부호'], ['name', '명칭']];
-    $('#measCats').innerHTML = M().cats.map((c, i) => `<div class="mc-card">
+    const box = $('#measCats');
+    if (!box.dataset.tg) { box.dataset.tg = 1; box.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.mcopen != null) { if (d.open) MC_OPEN.add(+d.dataset.mcopen); else MC_OPEN.delete(+d.dataset.mcopen); } }, true); }
+    box.innerHTML = M().cats.map((c, i) => `<details class="mc-card" data-mcopen="${i}" ${MC_OPEN.has(i) ? 'open' : ''}><summary class="mc-sum"><span class="mc-sw mc-sw-${esc(c.shape)}" style="background:${esc(c.color)}"></span><b>${esc(c.k)}</b><small>${esc(c.pre)}-1, ${esc(c.pre)}-2 …</small><span class="mc-more">설정</span></summary>
       <div class="mc-line"><input type="text" class="mc-k" data-mc="${i}" data-f="k" value="${esc(c.k)}" title="항목 이름">
         <button type="button" class="btn small" data-mcmove="${i}:-1" title="위로">▲</button><button type="button" class="btn small" data-mcmove="${i}:1" title="아래로">▼</button><button type="button" class="btn small" data-mcdel="${i}" title="항목 빼기">빼기</button></div>
       <div class="mc-grid">
@@ -165,7 +167,7 @@
         <label><span>모양</span><select data-mc="${i}" data-f="shape">${SHAPES.map(s => `<option value="${s[0]}" ${c.shape === s[0] ? 'selected' : ''}>${s[1]}</option>`).join('')}</select></label>
         <label><span>색</span><input type="color" data-mc="${i}" data-f="color" value="${esc(c.color)}"></label>
         <label class="mc-lg"><span>범례 이름</span><input type="text" data-mc="${i}" data-f="legend" value="${esc(c.legend || '')}" placeholder="${esc(c.k)} 측정지점"></label>
-      </div></div>`).join('');
+      </div></details>`).join('');
   }
   let pickRow = null;   // [항목, 칸 번호]
   const POS = [['u', '위'], ['d', '아래'], ['l', '왼쪽'], ['r', '오른쪽']];
@@ -256,5 +258,5 @@
     });
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); build(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); } catch (e) { console.error(e); } };
 })();

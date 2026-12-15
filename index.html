@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>도면 출력 관련</title>
 <link rel="stylesheet" href="vendor/ol.css">
-<link rel="stylesheet" href="app.css?v=20261211d">
+<link rel="stylesheet" href="app.css?v=20261215c">
 </head>
 <body>
 <header class="topbar">
@@ -140,9 +140,7 @@
     <div id="tabProt" class="tabpane" hidden>
       <div class="view-toggle" data-embed="prot"><button type="button" data-view="map" class="on">작업</button><button type="button" data-view="print">출력</button></div>
       <section class="card-section" data-mode="work">
-        <h2>조회할 레이어 선택</h2>
-        <div id="protList" class="prot-list"></div>
-          <div class="prot-manual"><b>지질공원</b> (자연공원법) <span class="tag-warn">개인 확인 필요</span><small>공개된 구역 공간자료가 없어 자동 조회에서 빠집니다</small></div>
+        <h2>조회</h2>
         <div class="prot-opts2">
           <div class="scope-row">
             <span class="scope-lbl">검토 범위</span>
@@ -160,12 +158,15 @@
         <div class="row"><button id="btnProt" class="btn primary wide" type="button">레이어 조회</button></div>
         <div id="protMsg" class="progress" hidden></div>
         <div id="protTable" class="prot-result" hidden></div>
+        <h2>조회할 레이어 선택</h2>
+        <div id="protList" class="prot-list"></div>
+          <div class="prot-manual"><b>지질공원</b> (자연공원법) <span class="tag-warn">개인 확인 필요</span><small>공개된 구역 공간자료가 없어 자동 조회에서 빠집니다</small></div>
         <div id="protStyleBox" class="style-box prot-style" hidden></div>
       </section>
       <section class="card-section" data-mode="work" id="slideSection">
         <h2>산사태위험지도 <small>(산림청, 1~5등급)</small></h2>
         <div class="src-note">출처 : 산림청 산사태위험지도 (한국에스리 공개 이미지 서비스) <span class="tag">실시간</span></div>
-        <div class="slide-row"><label class="check"><input type="checkbox" id="slideShow"> 지도에 표시</label><label class="unit-input slide-op"><span class="lbl">투명도</span><input type="number" id="slideOp" min="0" max="100" step="5" value="70"><span class="unit">%</span></label></div>
+        <div class="slide-row"><label class="check"><input type="checkbox" id="slideShow"> 지도에 표시</label><label class="unit-input slide-op"><span class="lbl">불투명도</span><input type="number" id="slideOp" min="0" max="100" step="5" value="70"><span class="unit">%</span></label></div>
         <div class="row"><button id="btnSlide" class="btn wide" type="button">사업지구·검토 반경 안 등급별 면적</button></div>
         <div id="slideMsg" class="progress" hidden></div>
         <div id="slideResult"></div>
@@ -435,7 +436,7 @@
           <label class="unit-input"><span class="lbl">읍면동은 1:</span><input type="number" id="admEmdScale" min="1000" step="1000" value="25000"><span class="unit">보다 확대 시</span></label>
         </div>
         <div class="row"><button id="btnFit" class="btn" type="button">도면 이동</button><label class="check lock-chk"><input type="checkbox" id="lockChk"> 지도 고정</label><button id="btnAddText" class="btn" type="button" disabled>글씨 추가</button></div>
-        <ul class="bullets"><li>지도 고정을 켜면 지도는 그대로 두고 범례·축척바·명칭·화살표만 옮길 수 있습니다</li><li>글씨 추가는 지도 고정 상태에서 됩니다. 글씨는 용지 위치에 고정되고, 두 번 누르면 설정 창이 뜹니다</li></ul>
+        <ul class="bullets"><li>지도 고정을 켜면 지도는 그대로 두고 범례·축척바·명칭·화살표만 옮길 수 있습니다</li><li>글씨 추가를 누르면 지도 고정이 켜지고 글씨가 들어갑니다. 글씨는 용지 위치에 고정되고, 두 번 누르면 설정 창이 뜹니다</li></ul>
       </section>
 
       <section class="card-section">
@@ -489,15 +490,16 @@
 <script src="vendor/proj4.js"></script>
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="vendor/jsts.min.js"></script>
-<script src="cad.js?v=20261211d"></script>
-<script src="backend.js?v=20261211d"></script>
-<script src="app.js?v=20261211d"></script>
-<script src="ecvam.js?v=20261211d"></script>
-<script src="prot.js?v=20261215b"></script> <script src="target.js?v=20261211d"></script> <script src="meas.js?v=20261211d"></script> <script src="lc.js?v=20261211d"></script> <script src="flow.js?v=20261211d"></script> <script src="style.js?v=20261211d"></script> <script src="eia.js?v=20261211d"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261211f"></script> <script src="landslide.js?v=20261211a"></script>
-  <script src="admin2.js?v=20261211d"></script>
-  <script src="measure.js?v=20261211d"></script>
-  <script src="pick.js?v=20261211d"></script>
-  <script src="project.js?v=20261211d"></script>
-<script src="app2.js?v=20261211e"></script>
+<script src="cad.js?v=20261215c"></script>
+<script src="backend.js?v=20261215c"></script>
+<script src="app.js?v=20261215c"></script>
+<script src="ecvam.js?v=20261215c"></script>
+<script src="prot.js?v=20261215c"></script> <script src="target.js?v=20261215c"></script> <script src="meas.js?v=20261215c"></script> <script src="lc.js?v=20261215c"></script> <script src="flow.js?v=20261215c"></script> <script src="style.js?v=20261215c"></script> <script src="eia.js?v=20261215c"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261215c"></script> <script src="landslide.js?v=20261215c"></script>
+  <script src="admin2.js?v=20261215c"></script>
+  <script src="measure.js?v=20261215c"></script>
+  <script src="pick.js?v=20261215c"></script>
+  <script src="project.js?v=20261215c"></script>
+<script src="tabletools.js?v=20261215c"></script>
+<script src="app2.js?v=20261215c"></script>
 </body>
 </html>

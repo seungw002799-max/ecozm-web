@@ -92,5 +92,5 @@
     op.addEventListener('input', () => { App.opts.slideOp = Math.max(0, Math.min(100, Number(op.value) || 0)) / 100; apply(); });
     $('#btnSlide').addEventListener('click', run);
   }
-  const oi = App.init; App.init = async function () { const r = await oi.apply(this, arguments); try { init(); } catch (e) { console.error(e); } return r; };
+  const oi = App.init; App.init = async function () { let r; try { r = await oi.apply(this, arguments); } catch (e) { console.error(e); } try { init(); } catch (e) { console.error(e); } return r; };
 })();

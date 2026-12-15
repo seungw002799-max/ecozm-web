@@ -601,6 +601,27 @@
   }
 
   // 결과: 구분별로 묶고, 가까운 구분부터 / 구분 안에서도 가까운 순. 많으면 3곳만 보이고 나머지는 펼치기
+  // 표 저장용 (레이어 모음 조회 결과): 구분 | 명칭 | 최근접 거리 | 중첩 면적 | 반경 내 | 비율
+  App.protTableRows = () => {
+    if (!rows.length) return null;
+    const strip = s => String(s == null ? '' : s).replace(/<[^>]*>/g, '').trim();
+    const groups = new Map();
+    rows.forEach(r => { if (!groups.has(r.kind)) groups.set(r.kind, []); groups.get(r.kind).push(r); });
+    const list = [...groups.entries()].map(([kind, rs]) => ({ kind, rs: rs.slice().sort((a, b) => a.dist - b.dist) })).sort((a, b) => a.rs[0].dist - b.rs[0].dist);
+    const H = t => ({ t, th: true });
+    const out = [[H('구분'), H('명칭'), H('최근접 거리'), H('중첩 면적(㎡)'), H('반경 내 면적·길이'), H('반경 내 비율(%)')]];
+    list.forEach(g => {
+      const p = BY_ID[g.kind] || {};
+      g.rs.forEach((r, i) => {
+        const line = r.isLine, inR = r.inR != null && r.tot > 0;
+        const q = !inR ? '' : line ? Math.round(r.inR).toLocaleString('ko-KR') + 'm' : Math.round(r.inR).toLocaleString('ko-KR') + '㎡';
+        const row = [{ t: strip(r.name) }, { t: r.dist === 0 ? (r.over > 0 ? '중첩' : '통과') : App.fmtDist(r.dist) }, { t: r.over > 0 ? Math.round(r.over).toLocaleString('ko-KR') : '' }, { t: q }, { t: inR ? (r.inR / r.tot * 100).toFixed(1) : '' }];
+        if (i === 0) row.unshift({ t: p.short || p.label || g.kind, rs: g.rs.length });
+        out.push(row);
+      });
+    });
+    return out;
+  };
   function renderTable() {
     renderStyleBox();
     const t = $('#protTable');
@@ -663,9 +684,11 @@
       [].concat(n.extra || []).map(x => `<span class="src-extra">${x}</span>`).join('');
     const on = id => App.opts.protOn[id] !== false;
     const sw = p => `<span class="swatch${p.line ? ' swatch-line' : ''}${p.point ? ' swatch-pt' : ''}" style="border-color:${p.color};background:${p.line ? 'transparent' : hexA(p.color, 0.18)}"></span>`;
+    App.opts.protCatOpen = App.opts.protCatOpen || {};
     let html = '', lastCat = null; const done = new Set();
-    PROT.forEach(p => {
-      if (p.cat !== lastCat) { html += `<div class="prot-cat">${CATS[p.cat]}</div>`; lastCat = p.cat; }
+    const CAT_ORDER = [...new Set(PROT.map(p => p.cat))];
+    CAT_ORDER.flatMap(ct => PROT.filter(p => p.cat === ct)).forEach(p => {
+      if (p.cat !== lastCat) { if (lastCat) html += '</div></details>'; html += `<details class="prot-catbox" data-pcatbox="${p.cat}" ${App.opts.protCatOpen[p.cat] ? 'open' : ''}><summary class="prot-cat"><input type="checkbox" data-pcat="${p.cat}" title="이 묶음 전체 선택"> ${CATS[p.cat]} <span class="pcat-n" data-pcatn="${p.cat}"></span></summary><div class="prot-catbody">`; lastCat = p.cat; }
       if (!p.group) {
         html += `<label class="prot-item"><input type="checkbox" data-prot="${p.id}" ${on(p.id) ? 'checked' : ''}>${sw(p)}
           <span class="prot-text"><b>${p.label}</b>${noteHtml(p.note, true)}</span></label>`;
@@ -678,29 +701,41 @@
           <span class="prot-text"><b>${g.label}</b>${noteHtml(g.note, true)}</span></label>
         <div class="prot-kids">${kids.map(k => `<label class="prot-kid"><input type="checkbox" data-prot="${k.id}" ${on(k.id) ? 'checked' : ''}>${sw(k)}<span>${k.label}</span></label>`).join('')}</div></div>`;
     });
+    if (lastCat) html += '</div></details>';
     $('#protList').innerHTML = '<div class="prot-bulk"><button type="button" class="btn small" data-pall="1">전체 선택</button><button type="button" class="btn small" data-pall="0">전체 해제</button></div>' + html;
     const syncGroups = () => document.querySelectorAll('#protList [data-pgroup]').forEach(cb => {
       const ids = PROT.filter(x => x.group === cb.dataset.pgroup).map(x => x.id), n = ids.filter(on).length;
       cb.checked = n === ids.length; cb.indeterminate = n > 0 && n < ids.length;
     });
-    syncGroups();
+    const syncCats = () => document.querySelectorAll('#protList [data-pcat]').forEach(cb => {
+      const ids = PROT.filter(x => x.cat === cb.dataset.pcat).map(x => x.id), n = ids.filter(on).length;
+      cb.checked = n === ids.length; cb.indeterminate = n > 0 && n < ids.length;
+      const t = document.querySelector('#protList [data-pcatn="' + cb.dataset.pcat + '"]'); if (t) t.textContent = n + '/' + ids.length;
+    });
+    const syncGroups0 = syncGroups; const syncAll = () => { syncGroups0(); syncCats(); };
+    syncAll();
+    $('#protList').addEventListener('toggle', e => { const d = e.target.closest && e.target.closest('[data-pcatbox]'); if (d && e.target === d) { App.opts.protCatOpen[d.dataset.pcatbox] = d.open; App.saveOpts(); } }, true);
+    $('#protList').addEventListener('click', e => { const cb = e.target.dataset && e.target.dataset.pcat ? e.target : null; if (!cb) return; const want = cb.checked; e.preventDefault(); setTimeout(() => { cb.indeterminate = false; cb.checked = want; cb.dispatchEvent(new Event('change', { bubbles: true })); }, 0); }, true);
     $('#protList').addEventListener('click', e => {
       const b = e.target.closest('[data-pall]'); if (!b) return;
       const v = b.dataset.pall === '1';
       PROT.forEach(x => { App.opts.protOn[x.id] = v; });
       document.querySelectorAll('#protList [data-prot]').forEach(c => { c.checked = v; });
-      syncGroups(); App.saveOpts(); App.liveSets.forEach(s => s.changed()); App.emit();
+      syncAll(); App.saveOpts(); App.liveSets.forEach(s => s.changed()); App.emit();
     });
     $('#protList').addEventListener('change', e => {
-      const gid = e.target.dataset.pgroup;
-      if (gid) {
+      const cid = e.target.dataset.pcat, gid = e.target.dataset.pgroup;
+      if (cid) {
+        PROT.filter(x => x.cat === cid).forEach(x => { App.opts.protOn[x.id] = e.target.checked; });
+        document.querySelectorAll(`#protList [data-pcatbox="${cid}"] [data-prot]`).forEach(c => { c.checked = e.target.checked; });
+      } else if (gid) {
         PROT.filter(x => x.group === gid).forEach(x => { App.opts.protOn[x.id] = e.target.checked; });
         document.querySelectorAll(`#protList [data-group="${gid}"] [data-prot]`).forEach(c => { c.checked = e.target.checked; });
       } else {
         const id = e.target.dataset.prot; if (!id) return;
         App.opts.protOn[id] = e.target.checked;
       }
-      syncGroups(); App.saveOpts();
+      syncAll(); App.saveOpts();
       App.liveSets.forEach(s => s.changed()); App.emit();
     });
     $('#protRadius').value = App.opts.protRadius || 5;
@@ -777,5 +812,5 @@
 
   // App.init(설정 불러오기) 이후에 UI 구성
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); build(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); } catch (e) { console.error(e); } };
 })();

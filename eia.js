@@ -332,5 +332,5 @@
       if (!code) return; hl(code); const tr = document.querySelector(`#eiaTable tr[data-code="${CSS.escape(code)}"]`); if (tr) { tr.scrollIntoView({ block: 'center' }); tr.classList.add('flash'); setTimeout(() => tr.classList.remove('flash'), 1200); }
     });
   }
-  const oi = App.init; App.init = async function () { const r = await oi.apply(this, arguments); try { init(); } catch (e) { console.error(e); } return r; };
+  const oi = App.init; App.init = async function () { let r; try { r = await oi.apply(this, arguments); } catch (e) { console.error(e); } try { init(); } catch (e) { console.error(e); } return r; };
 })();

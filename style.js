@@ -180,5 +180,5 @@
     Object.entries(o.sty || {}).forEach(([id, c]) => { if (!c) return; if (!id.startsWith('ms:') && c.haloW != null && c.haloW !== '') c.haloW = cv(c.haloW); if (id.startsWith('p:') && c.lhaloW != null && c.lhaloW !== '') c.lhaloW = cv(c.lhaloW); });
     o.bufMm = true; App.saveOpts();
   }
-  App.init = async function () { await origInit.apply(this, arguments); try { migrateBufMm(); } catch (e) { console.error(e); } init(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { migrateBufMm(); } catch (e) { console.error(e); } try { init(); } catch (e) { console.error(e); } };
 })();

@@ -79,5 +79,5 @@
     sync();
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); init(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { init(); } catch (e) { console.error(e); } };
 })();

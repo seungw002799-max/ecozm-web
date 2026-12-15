@@ -233,7 +233,7 @@
     // 투명도 (공용 옵션 처리: data-opt / data-pct)
     const SLD = (lab, k) => `<div class="slider" data-row="${k}"><span>${lab}</span><input type="range" min="0" max="1" step="0.05" data-opt="${k}" value="${App.opts[k] == null ? (k === 'opLC' ? 0.8 : 1) : App.opts[k]}"> <span class="pct-box"><input type="number" min="0" max="100" step="5" data-pct="${k}" value="${Math.round((App.opts[k] == null ? (k === 'opLC' ? 0.8 : 1) : App.opts[k]) * 100)}"><span>%</span></span></div>`;
     if (App.opts.opLC == null) App.opts.opLC = 0.8;
-    $('#lcOpts').innerHTML = SLD('토지피복 투명도', 'opLC') + SLD('도면 투명도(경계)', 'opS');
+    $('#lcOpts').innerHTML = SLD('토지피복 불투명도', 'opLC') + SLD('도면 불투명도(경계)', 'opS');
     $('#lcLevel').value = String(o.level); $('#lcYear').value = String(o.year); $('#lcMargin').value = o.margin;
     $('#lcLevel').addEventListener('change', e => { o.level = Number(e.target.value); App.saveOpts(); render(); refreshMaps(); App.emit(); if (App.layout && App.layout.redraw) App.layout.redraw(); });
     $('#lcYear').addEventListener('change', e => { o.year = e.target.value; App.saveOpts(); });
@@ -244,5 +244,5 @@
     $('#lcEco').addEventListener('change', e => { if (!e.target.dataset.lcww) return; o.waterW = e.target.value === '' ? '' : Math.max(0, Math.min(1, Number(e.target.value) || 0)); App.saveOpts(); renderEco(); });
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); build(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); } catch (e) { console.error(e); } };
 })();

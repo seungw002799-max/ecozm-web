@@ -467,7 +467,7 @@
     redraw();
   }
   // 지도 고정: 켜면 미리보기 지도 이동·확대가 막힘 (요소·명칭·화살표는 계속 옮길 수 있음)
-  function applyLock() { if (map) map.getInteractions().forEach(i => i.setActive(!L.locked)); const c = $('#lockChk'); if (c) c.checked = !!L.locked; const b = $('#btnFit'); if (b) b.disabled = !!L.locked; const at = $('#btnAddText'); if (at) { at.disabled = !L.locked; at.title = L.locked ? '' : '지도 고정을 켜면 추가할 수 있습니다'; } }
+  function applyLock() { if (map) map.getInteractions().forEach(i => i.setActive(!L.locked)); const c = $('#lockChk'); if (c) c.checked = !!L.locked; const b = $('#btnFit'); if (b) b.disabled = !!L.locked; const at = $('#btnAddText'); if (at) { at.disabled = false; at.title = L.locked ? '' : '누르면 지도 고정이 켜지고 글씨가 추가됩니다'; } }
   App.layoutApplyLock = applyLock;
   function fitToSites() {
     if (L.locked) { App.toast('지도 고정 중입니다. 고정을 풀면 옮길 수 있습니다.', 'warn'); return; }
@@ -500,7 +500,7 @@
     const pn = document.querySelector('#elList [data-elbody="' + key + '"]'); if (!pn) return false;
     placeFloat(pn, x, y); return true;
   };
-  document.addEventListener('pointerdown', ev => { if (ev.target.closest && (ev.target.closest('.float-pop') || ev.target.closest('[data-aopen]') || ev.target.closest('[data-elcfg]'))) return; document.querySelectorAll('.float-pop').forEach(p => { if (!p.hidden) { p.hidden = true; } }); openArr.clear(); }, true);
+  document.addEventListener('pointerdown', ev => { if (ev.target.closest && (ev.target.closest('.float-pop') || ev.target.closest('[data-aopen]') || ev.target.closest('[data-elcfg]') || ev.target.closest('[data-slcfg]'))) return; document.querySelectorAll('.float-pop').forEach(p => { if (!p.hidden) { p.hidden = true; } }); openArr.clear(); }, true);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape') App.closeFloat(); });
   function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
   function arrowFeats() { return App.src.arrows.getFeatures().filter(f => f.get('theme') === App.theme); }
@@ -515,8 +515,8 @@
     if (!force && box.contains(document.activeElement)) return;
     slSig = sig;
     const so = App.opts.siteLabel || {};
-    const wasOpen = box.querySelector('details') && box.querySelector('details').open;
-    box.innerHTML = `<details class="el-box" ${wasOpen ? 'open' : ''}><summary><input type="checkbox" data-sl="show" ${so.show === false ? '' : 'checked'}> 도면 명칭</summary><div class="el-body">
+    const pOld = box.querySelector('[data-slbody]'), wasOpen = pOld && !pOld.hidden, pos = wasOpen ? [pOld.style.left, pOld.style.top] : null;
+    box.innerHTML = `<div class="el-box"><div class="el-sum"><label class="check"><input type="checkbox" data-sl="show" ${so.show === false ? '' : 'checked'}> 도면 명칭</label><button type="button" class="btn small" data-slcfg="1">설정</button></div><div class="el-body float-pop" data-slbody="1" hidden><div class="fp-h full"><b>도면 명칭</b><button type="button" class="pp-x" data-elclose="1" title="닫기">×</button></div>
       <ul class="bullets full"><li>도면 탭에서 고른 구분이 도면 안쪽 가운데에 들어갑니다</li><li>미리보기에서 끌거나 두 번 눌러 글자를 바꿀 수 있습니다</li></ul>
       <label class="field"><span>글자 크기(pt)</span><input type="number" step="0.5" min="4" data-sl="pt" value="${so.pt || 14}"></label>
       <label class="field"><span>크기(%)</span><input type="number" step="5" min="20" data-sl="scale" value="${so.scale || 100}"></label>
@@ -526,7 +526,8 @@
         return `<div class="sl-row full"><span class="sl-name" title="${esc(s.name)}"><b>${esc(s.labelText || s.category)}</b> <small>${esc(s.name)}</small></span>
           <div class="pos-row">${slStep(s.id, 0, 'X', '◀', '▶', off[0])}${slStep(s.id, 1, 'Y', '▲', '▼', off[1])}<span class="unit">mm</span>
           <button type="button" class="btn small" data-slreset="${s.id}" title="가운데로">초기화</button></div></div>`; }).join('') : '<div class="hint full">도면을 올리면 위치를 조정할 수 있습니다</div>'}
-    </div></details>`;
+    </div></div>`;
+    if (wasOpen) { const pn = box.querySelector('[data-slbody]'); pn.hidden = false; pn.style.left = pos[0]; pn.style.top = pos[1]; }
   }
   function initSiteLabelUI() {
     const box = $('#siteLabelBox'); if (!box) return;
@@ -537,6 +538,8 @@
       if (t.dataset.slid && t.tagName === 'INPUT') { const s = App.sites.find(x => String(x.id) === t.dataset.slid); if (s) { s.labelOff = s.labelOff || [0, 0]; s.labelOff[+t.dataset.slax] = Number(t.value) || 0; changed(); } }
     });
     box.addEventListener('click', e => {
+      const cf = e.target.closest('[data-slcfg]'); if (cf) { App.closeFloat(); const pn = box.querySelector('[data-slbody]'), r = cf.getBoundingClientRect(); if (pn) placeFloat(pn, r.right + 8, r.top); return; }
+      if (e.target.closest('[data-elclose]')) { App.closeFloat(); return; }
       const sb = e.target.closest('button[data-slid]');
       if (sb) { const s = App.sites.find(x => String(x.id) === sb.dataset.slid); if (!s) return; s.labelOff = s.labelOff || [0, 0]; const ax = +sb.dataset.slax; s.labelOff[ax] = Math.round(((Number(s.labelOff[ax]) || 0) + Number(sb.dataset.step) * (e.shiftKey ? 10 : 1)) * 10) / 10; const inp = box.querySelector(`input[data-slid="${s.id}"][data-slax="${ax}"]`); if (inp) inp.value = s.labelOff[ax]; changed(); return; }
       const rb = e.target.closest('[data-slreset]');
@@ -936,7 +939,7 @@
     selected = 't:' + id; redraw();
   }
   function addPText() {
-    if (!L.locked) { App.toast('먼저 "지도 고정"을 켜세요. 글씨는 지도 고정 상태에서 추가합니다.', 'warn'); return; }
+    if (!L.locked) { L.locked = true; applyLock(); saveLayout(); App.toast('지도 고정을 켰습니다. 글씨는 용지 위치에 고정됩니다.', 'ok'); }
     const mr = mapRectMm(), id = Date.now().toString(36);
     const t = { id, t: '글씨', pt: 12, color: '#000000', halo: '#ffffff', haloW: 0.5, x: Math.round((mr.x + mr.w / 2 - 6) * 10) / 10, y: Math.round((mr.y + mr.h / 2 - 3) * 10) / 10 };
     ptexts().push(t); App.saveOpts(); selected = 't:' + id; redraw();

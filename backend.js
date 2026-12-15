@@ -4,7 +4,7 @@
  * 필요: proj4, jsts, ExcelJS(엑셀 저장 시 지연 로드), CAD(cad.js) */
 (function () {
   'use strict';
-  const EXCELJS = 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+  const EXCELJS = ['vendor/exceljs.min.js', 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js'];
 
   // ---------------------------------------------------------------- 좌표계 후보 (server.py 와 동일)
   const TW = '+towgs84=-115.80,474.99,674.11,1.16,-2.31,-1.63,6.43';
@@ -237,9 +237,11 @@
   // ---------------------------------------------------------------- 엑셀 (ExcelJS)
   let excelP = null;
   function loadExcel() {
-    if (!excelP) excelP = new Promise((ok, no) => { const s = document.createElement('script'); s.src = EXCELJS; s.onload = ok; s.onerror = () => no(new Error('엑셀 라이브러리를 불러오지 못했습니다.')); document.head.appendChild(s); });
+    if (window.ExcelJS) return Promise.resolve();
+    if (!excelP) excelP = (window.loadLibScript ? window.loadLibScript(EXCELJS) : Promise.reject(new Error('x'))).catch(e => { excelP = null; throw new Error('엑셀 라이브러리를 불러오지 못했습니다.'); });
     return excelP;
   }
+  window.loadExcelLib = loadExcel;
   async function makeXlsx(p) {
     await loadExcel();
     const as3 = !!p.remainderAs3, order = { '1': 0, '2': 1, '3': 2 };

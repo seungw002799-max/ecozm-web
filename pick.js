@@ -173,5 +173,5 @@
     $('#psLblReset').addEventListener('click', () => { o.lblSt = {}; apply(); App.toast && App.toast('명칭 개별 설정(숨김·크기·색)을 모두 되돌렸습니다.', 'ok'); });
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); build(); initStyle(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); initStyle(); } catch (e) { console.error(e); } };
 })();

@@ -58,5 +58,5 @@
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && draw) { draw.abortDrawing(); stop(); } });
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); build(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); } catch (e) { console.error(e); } };
 })();

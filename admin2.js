@@ -213,5 +213,5 @@
     if (App.opts.adm) setTimeout(load, 1500);
   }
   const origInit = App.init;
-  App.init = async function () { await origInit.apply(this, arguments); build(); };
+  App.init = async function () { try { await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); } catch (e) { console.error(e); } };
 })();

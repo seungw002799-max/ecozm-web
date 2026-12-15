@@ -514,10 +514,10 @@ const SLD = (lab, k) => `<div class="slider" data-row="${k}"><span>${lab}</span>
 function buildMapOpts(el, parts) {
   let h = '';
   if (parts !== 'eco') h += `<label class="field"><span>배경지도</span><select data-opt="basemap">
-      <option value="base">일반지도</option><option value="white">백지도 (글자 적음)</option><option value="sat">위성지도</option><option value="none">흰색 배경</option></select></label>` + SLD('배경지도 투명도', 'opB');
-  if (parts !== 'base') h += SLD('생태자연도 투명도', 'opA') + SLD('흰색(3등급) 투명도', 'opI');
-  if (parts === 'all') h += SLD('평가지도 투명도', 'opE');
-  if (parts !== 'eco') h += SLD('도면 투명도(선)', 'opS');
+      <option value="base">일반지도</option><option value="white">백지도 (글자 적음)</option><option value="sat">위성지도</option><option value="none">흰색 배경</option></select></label>` + SLD('배경지도 불투명도', 'opB');
+  if (parts !== 'base') h += SLD('생태자연도 불투명도', 'opA') + SLD('흰색(3등급) 불투명도', 'opI');
+  if (parts === 'all') h += SLD('평가지도 불투명도', 'opE');
+  if (parts !== 'eco') h += SLD('도면 불투명도(선)', 'opS');
   el.innerHTML = h;
 }
 function syncOptUI() {
@@ -534,7 +534,7 @@ function initOptUI() {
   $('#optRange').dataset.opt = 'range';
   buildMapOpts($('#mapOptsWork'), 'base');
   buildMapOpts($('#ecoOpts'), 'eco');
-  $('#ecvamOpts').innerHTML = SLD('평가지도 투명도', 'opE');
+  $('#ecvamOpts').innerHTML = SLD('평가지도 불투명도', 'opE');
   buildMapOpts($('#mapOptsLayout'), 'all');
   syncOptUI();
   // 투명도 % 직접 입력 (0~100)
@@ -629,11 +629,12 @@ function renderCard(s) {
      <span class="cnt">${l.count}개 · 닫힘 ${l.closed}</span></label>`).join('');
   let crs = '';
   if (s.cands && s.cands.length) {
-    const opts = s.cands.map((c, i) => `<option value="${i}" ${i === s.crsIdx ? 'selected' : ''}>${esc(c.label || c.key)} (${c.hits == null ? '확인불가' : '주변 1km ' + c.hits + '건'})</option>`).join('');
+    const opts = s.cands.map((c, i) => `<option value="${i}" ${i === s.crsIdx ? 'selected' : ''}>${esc(c.label || c.key)} (${s.crsWhy === 'near' ? (c.near != null ? '먼저 올린 도면에서 ' + (c.near / 1000).toFixed(1) + 'km' : '') : c.hits == null ? '확인불가' : '주변 1km ' + c.hits + '건'})</option>`).join('');
     const c = s.cands[s.crsIdx] || s.cands[0];
     const geo = (c.lat != null && c.lon != null) ? `, 경위도 ${Number(c.lat).toFixed(2)}N ${Number(c.lon).toFixed(2)}E` : '';
     crs = `<label class="field"><span>좌표계</span><select data-act="crs">${opts}</select></label>
-      <div class="note">자동 판정: ${esc(c.key)} (${c.hits == null ? '생태자연도 확인 불가' : '주변 1km 생태자연도 ' + c.hits + '건'}${geo})</div>`;
+      <div class="note">자동 판정: ${esc(c.key)} (${s.crsWhy === 'near' ? '먼저 올린 도면과 가까운 좌표계' : c.hits == null ? '생태자연도 확인 불가' : '주변 1km 생태자연도 ' + c.hits + '건'}${geo})</div>`;
+    if (s.crsWhy && s.crsWhy.startsWith('hits:')) crs += `<div class="note warn">우선순위로는 ${esc(s.crsWhy.slice(5))} 였지만, 주변 생태자연도 건수가 훨씬 많은 ${esc(c.key)} 로 골랐습니다. 위치가 틀리면 위 목록에서 바꾸세요.</div>`;
     if (s.cands.filter(x => x.hits > 0).length >= 2) {
       crs += '<div class="note warn">다른 좌표계도 육지에 위치합니다. 지도에서 위치를 꼭 확인하세요.</div>';
     }
@@ -723,6 +724,18 @@ async function reprocess(s, keepCrs) {
       if (my !== s.seq) return;
       const cands = j.candidates || [];
       if (!cands.length) throw new Error('좌표계 후보를 찾지 못했습니다. 도면 좌표를 확인하세요.');
+      s.crsWhy = '';
+      // 먼저 올린 도면이 있으면 그 도면과 가장 가까운 후보를 고른다 (같은 사업 도면은 서로 붙어 있음). 30km 안일 때만.
+      const others = App.sites.filter(o => o !== s && o.bbox && o.geometry);
+      let nearIdx = -1;
+      if (others.length) {
+        const ox = others.reduce((a, o) => a + (o.bbox[0] + o.bbox[2]) / 2, 0) / others.length, oy = others.reduce((a, o) => a + (o.bbox[1] + o.bbox[3]) / 2, 0) / others.length;
+        let bd = Infinity;
+        cands.forEach((c, i) => { const b = c.bbox5186; if (!b) return; const d = Math.hypot((b[0] + b[2]) / 2 - ox, (b[1] + b[3]) / 2 - oy); c.near = Math.round(d); if (d < bd) { bd = d; nearIdx = i; } });
+        if (bd > 30000) nearIdx = -1;
+      }
+      if (nearIdx >= 0) { s.cands = cands; s.crsIdx = nearIdx; s.crsWhy = 'near'; }
+      else {
       // 후보별 생태자연도 건수 확인 (빠른 1회 시도, 12초). 서버가 응답하지 않으면 우선순위로 정하고 경고
       let down = false;
       await Promise.all(cands.map(async c => {
@@ -750,8 +763,16 @@ async function reprocess(s, keepCrs) {
       // 0건(바다 등)으로 확인된 후보만 빼고, 우선순위가 가장 높은 후보 (확인불가도 후보로 남김: 5186 이 기본)
       cands.forEach((c, i) => { if (c.hits !== 0 && (idx < 0 || (c.priority || 0) < (cands[idx].priority || 0))) idx = i; });
       if (idx >= 0 && cands[idx].hits == null) toast('생태자연도 서버 응답이 늦어 좌표계를 우선순위로 정했습니다. 지도에서 위치를 확인하세요.', 'warn');
+      // 우선순위 후보보다 생태자연도 건수가 크게 많은 후보가 있으면 그쪽을 고른다 (예: 5187 674건 / 5186 41건)
+      if (idx >= 0 && cands[idx].hits != null) {
+        let best = idx;
+        cands.forEach((c, i) => { if (c.hits != null && c.hits > cands[best].hits) best = i; });
+        const h0 = cands[idx].hits, h1 = cands[best].hits;
+        if (best !== idx && h1 >= 5 * Math.max(h0, 1) && h1 - h0 >= 50) { s.crsWhy = 'hits:' + cands[idx].key; idx = best; toast('주변 생태자연도 건수가 훨씬 많은 ' + cands[idx].key + ' 로 정했습니다. 지도에서 위치를 확인하세요.', 'warn'); }
+      }
       s.cands = cands;
       s.crsIdx = idx >= 0 ? idx : 0;
+      }
     }
     s.busy = '도형 생성 중...'; renderCard(s);
     const c = s.cands[s.crsIdx];

@@ -3,20 +3,28 @@
  * 좌표는 도면 원래 좌표(2D). */
 (function () {
   'use strict';
+  // 라이브러리는 사이트 안(vendor/)에 두고, 없을 때만 외부 CDN 사용 (회사망에서 CDN 이 막혀도 동작)
+  const LOC = p => new URL('vendor/' + p, document.baseURI).href;
+  const JD = 'https://cdn.jsdelivr.net/npm/';
   const CDN = {
-    dxf: 'https://cdn.jsdelivr.net/npm/dxf-parser@1.1.2/dist/dxf-parser.js',
-    shp: 'https://cdn.jsdelivr.net/npm/shpjs@6.1.0/dist/shp.min.js',
-    dwg: 'https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.8.4/dist/libredwg-web.js',
-    wasm: 'https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.8.4/wasm',
+    dxf: [LOC('dxf-parser.js'), JD + 'dxf-parser@1.1.2/dist/dxf-parser.js'],
+    shp: [LOC('shp.min.js'), JD + 'shpjs@6.1.0/dist/shp.min.js'],
+    dwg: [LOC('libredwg/dist/libredwg-web.js'), JD + '@mlightcad/libredwg-web@0.8.4/dist/libredwg-web.js'],
+    wasm: [LOC('libredwg/wasm'), JD + '@mlightcad/libredwg-web@0.8.4/wasm'],
   };
   const loaded = {};
-  function loadScript(url) {
-    if (!loaded[url]) loaded[url] = new Promise((ok, no) => {
+  function loadOne(url) {
+    return new Promise((ok, no) => {
       const s = document.createElement('script'); s.src = url; s.onload = ok;
-      s.onerror = () => no(new Error('라이브러리를 불러오지 못했습니다: ' + url)); document.head.appendChild(s);
+      s.onerror = () => { s.remove(); no(new Error('라이브러리를 불러오지 못했습니다: ' + url)); }; document.head.appendChild(s);
     });
-    return loaded[url];
   }
+  function loadScript(urls) {
+    const k = [].concat(urls).join('|');
+    if (!loaded[k]) loaded[k] = (async () => { let err; for (const u of [].concat(urls)) { try { await loadOne(u); return; } catch (e) { err = e; } } delete loaded[k]; throw err; })();
+    return loaded[k];
+  }
+  window.loadLibScript = loadScript;
 
   // ---------------------------------------------------------------- 기하 도우미
   const MAX_STEP = 2 * Math.PI / 180;      // 호 분할 최대 각도 2도
@@ -212,14 +220,14 @@
   let dwgLib = null;
   async function getDwg() {
     if (!dwgLib) dwgLib = (async () => {
-      const mod = await import(CDN.dwg);
-      const lib = await mod.LibreDwg.create(CDN.wasm);
-      return { mod, lib };
+      let err;
+      for (let i = 0; i < CDN.dwg.length; i++) {
+        try { const mod = await import(CDN.dwg[i]); const lib = await mod.LibreDwg.create(CDN.wasm[i]); return { mod, lib }; } catch (e) { err = e; }
+      }
+      dwgLib = null; throw err;
     })();
     return dwgLib;
   }
-  // 해치 경계의 원호/타원 변: isCCW 가 false 또는 0 이면 시계방향 (libredwg 는 0/1 숫자로 준다)
-  const cw = ed => ed.isCCW === false || ed.isCCW === 0;
   function hatchLoops(e) {
     const loops = [];
     (e.boundaryPaths || []).forEach(bp => {
@@ -229,13 +237,10 @@
       bp.edges.forEach(ed => {
         let pts = [];
         if (ed.type === 1) pts = [[ed.start.x, ed.start.y], [ed.end.x, ed.end.y]];
-        else if (ed.type === 2) pts = cw(ed) ? arcPts(ed.center.x, ed.center.y, ed.radius, -ed.endAngle, -ed.startAngle).reverse()   // 시계방향: 저장 각도의 부호를 뒤집은 위치 (-시작 -> -끝)
+        else if (ed.type === 2) pts = ed.isCCW === false ? arcPts(ed.center.x, ed.center.y, ed.radius, -ed.endAngle, -ed.startAngle).map(p => [p[0], 2 * ed.center.y - p[1]]).reverse()
           : arcPts(ed.center.x, ed.center.y, ed.radius, ed.startAngle, ed.endAngle);
-        else if (ed.type === 3) pts = cw(ed) ? ellipsePts(ed.center, ed.end, ed.lengthOfMinorAxis, -ed.endAngle, -ed.startAngle).reverse()
-          : ellipsePts(ed.center, ed.end, ed.lengthOfMinorAxis, ed.startAngle, ed.endAngle);
+        else if (ed.type === 3) pts = ellipsePts(ed.center, ed.end, ed.lengthOfMinorAxis, ed.startAngle, ed.endAngle);
         else if (ed.type === 4) pts = (ed.fitDatum && ed.fitDatum.length ? ed.fitDatum : ed.controlPoints || []).map(p => [p.x, p.y]);
-        // 변 방향이 앞 변 끝과 반대로 저장된 경우 뒤집어 잇는다
-        if (r.length && pts.length > 1) { const l = r[r.length - 1], a = pts[0], b = pts[pts.length - 1]; if (Math.hypot(l[0] - b[0], l[1] - b[1]) < Math.hypot(l[0] - a[0], l[1] - a[1])) pts.reverse(); }
         pts.forEach(p => r.push(p));
       });
       if (r.length >= 3) loops.push(r);

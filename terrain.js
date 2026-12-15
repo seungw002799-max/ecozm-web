@@ -5,7 +5,7 @@
   'use strict';
   const $ = s => document.querySelector(s);
   const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const SHP_URL = 'https://cdn.jsdelivr.net/npm/shpjs@6.1.0/dist/shp.min.js';
+  const SHP_URL = ['vendor/shp.min.js', 'https://cdn.jsdelivr.net/npm/shpjs@6.1.0/dist/shp.min.js'];
   const TW = '+towgs84=-115.80,474.99,674.11,1.16,-2.31,-1.63,6.43';
   const G0 = '+ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs';
   // 수치지형도 좌표계 후보 (도엽 좌표를 사업지구(EPSG:5186)와 가장 가까운 것으로 자동 선택)
@@ -86,7 +86,7 @@
     return { lines, pts };
   }
   // SHP: 높이 = 속성(등고수치·CONT·HEIGHT 등) 또는 Z 좌표
-  function loadScript(url) { return new Promise((ok, no) => { if (window.shp) return ok(); const s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = () => no(new Error('라이브러리를 불러오지 못했습니다')); document.head.appendChild(s); }); }
+  function loadScript(url) { if (window.shp) return Promise.resolve(); if (window.loadLibScript) return window.loadLibScript(url); return new Promise((ok, no) => { const s = document.createElement('script'); s.src = [].concat(url)[0]; s.onload = ok; s.onerror = () => no(new Error('라이브러리를 불러오지 못했습니다')); document.head.appendChild(s); }); }
   function fromFc(fc, layer, out) {
     const feats = fc.features || [];
     const props = feats.slice(0, 200).map(f => f.properties || {});
@@ -488,5 +488,5 @@
   App.terrainState = () => state;
   (App._terPending || []).forEach(([s, g]) => App.terrainHook(s, g)); App._terPending = [];
   const origInit = App.init;
-  App.init = async function () { const r = await origInit.apply(this, arguments); try { build(); } catch (e) { console.error(e); } return r; };
+  App.init = async function () { let r; try { r = await origInit.apply(this, arguments); } catch (e) { console.error(e); } try { build(); } catch (e) { console.error(e); } return r; };
 })();

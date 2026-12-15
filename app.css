@@ -729,3 +729,23 @@ body:not([data-theme="prot"]) #tabLayout.embedded .row:has(#btnLabelReset), body
 .ter-rep th, .ter-rep td { border: 1px solid #555; padding: 3px 2px; text-align: center; white-space: nowrap; }
 .ter-rep th { background: #f2f2f2; font-weight: 600; }
 .ter-rep th.v { width: 22px; white-space: normal; }
+
+/* 레이어 모음: 묶음별 접기 */
+.prot-catbox { border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; background: #fff; }
+.prot-catbox > summary.prot-cat { cursor: pointer; list-style: none; padding: 7px 10px; margin: 0; display: flex; align-items: center; gap: 6px; }
+.prot-catbox > summary.prot-cat::-webkit-details-marker { display: none; }
+.prot-catbox > summary.prot-cat::before { content: '▸'; color: var(--muted); width: 10px; }
+.prot-catbox[open] > summary.prot-cat::before { content: '▾'; }
+.prot-catbox .pcat-n { margin-left: auto; color: var(--muted); font-weight: normal; font-size: 12px; }
+.prot-catbody { padding: 0 8px 6px; }
+
+/* 측정지점 표시 모양: 항목별 접기 */
+details.mc-card > summary.mc-sum { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+details.mc-card > summary.mc-sum::-webkit-details-marker { display: none; }
+details.mc-card > summary.mc-sum small { color: var(--muted); }
+details.mc-card > summary.mc-sum .mc-more { margin-left: auto; font-size: 12px; color: var(--accent); border: 1px solid var(--line); border-radius: 4px; padding: 1px 8px; background: #fff; }
+details.mc-card[open] > summary.mc-sum { margin-bottom: 6px; }
+details.mc-card[open] > summary.mc-sum .mc-more { background: var(--accent-soft); }
+.mc-sw { width: 12px; height: 12px; border: 1.5px solid #333; border-radius: 50%; flex: none; }
+.mc-sw-square { border-radius: 1px; }
+.mc-sw-triangle, .mc-sw-diamond, .mc-sw-star { border-radius: 2px; }

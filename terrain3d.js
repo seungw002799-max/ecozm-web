@@ -190,7 +190,7 @@
         <button type="button" class="btn primary small" data-t3="png">사진 저장</button>
         <button type="button" class="btn small" data-t3="close">닫기</button>
       </div>
-      <div class="t3-hint">끌어서 돌리기 · 휠로 확대 · 오른쪽 끌기로 이동</div>`;
+      <div class="t3-top"><span class="t3-hint">끌어서 돌리기 · 휠로 확대 · 오른쪽 끌기로 이동</span><button type="button" class="t3-x" data-t3="close" title="닫기 (Esc)">3D 닫기 ✕</button></div>`;
     stage.appendChild(el);
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -257,7 +257,9 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '지형_3D.png'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
 
-  function init() { const b = $('#btnTer3d'); if (b) b.addEventListener('click', open); document.addEventListener('keydown', e => { if (e.key === 'Escape' && V) close(); }); }
+  function init() { const b = $('#btnTer3d'); if (b) b.addEventListener('click', open);
+    // 3D 밖의 버튼·탭·레이어 등 다른 것을 누르면 3D 닫기
+    document.addEventListener('click', e => { if (V && !V.el.contains(e.target) && !e.target.closest('#btnTer3d') && e.target.closest('button, a, input, select, label, .tab, [data-tab], [data-view]')) close(); }, true); document.addEventListener('keydown', e => { if (e.key === 'Escape' && V) close(); }); }
   App.terrain3d = { open, close, _v: () => V };
   const oi = App.init;
   if (oi) App.init = async function () { let r; try { r = await oi.apply(this, arguments); } catch (e) { console.error(e); } try { init(); } catch (e) { console.error(e); } return r; };

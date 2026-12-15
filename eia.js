@@ -2,11 +2,11 @@
    1) 위치 기준: 환경영향평가 지리정보서비스(EIAGIS) 사업지 레이어 EIASS:ICT_BA00 (사업 경계 도형) -> 실제 거리 계산
    2) 이름 기준(보조): 공공데이터포털 EIASS 협의현황 API (전략·소규모·환경영향평가) -> 사업명에 시군구 이름이 들어간 사업, 거리 없음 */
 (function () {
-  const PROXY = 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
+  const PROXY = App.PROXY;
   const WFS = 'https://eiagissv.eiass.go.kr/EIASS/wfs';
   const API = 'https://apis.data.go.kr/1480523/';
   const $ = s => document.querySelector(s);
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = v => App.esc(v);
   const KIND = { eia: { name: '환경영향평가', color: '#1565C0' }, small: { name: '소규모환경영향평가', color: '#EF6C00' }, strat: { name: '전략환경영향평가', color: '#6A1B9A' } };
   const isEiaCode = c => /^[A-Z]{2}\d{4}[A-Z]\d{3}$/.test(c);
   App.eiassLink = c => isEiaCode(c) ? 'https://www.eiass.go.kr/biz/base/info/eiaInfo.do?EIA_CD=' + encodeURIComponent(c) : 'https://www.eiass.go.kr/biz/base/info/perInfo.do?PER_CD=' + encodeURIComponent(c);

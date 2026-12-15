@@ -23,7 +23,7 @@
   };
   const norm = s => String(s || '').replace(/[\s·ㆍ.\-_/]/g, '');
   const catOf = k => M().cats.find(c => norm(c.k) === norm(k));
-  const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const esc = v => App.esc(v);
   const refreshMaps = () => App.liveSets.forEach(s => s.changed && s.changed());
   const saveAll = () => { App.saveOpts(); draw(); if (App.layout && App.layout.redraw) App.layout.redraw(); App.emit(); };
 
@@ -233,10 +233,11 @@
       if (t.dataset.f === 'k' && t.value && t.value !== c.k) { o.ent[t.value] = o.ent[c.k]; o.cnt[t.value] = o.cnt[c.k]; delete o.ent[c.k]; delete o.cnt[c.k]; }
       c[t.dataset.f] = t.value; renderInputs(); saveAll(); });
     const delCat = i => { const c = o.cats[i]; if (!c || !confirm(`'${c.k}' 항목을 뺄까요? (입력한 주소도 함께 지워집니다)`)) return; o.cats.splice(i, 1); delete o.ent[c.k]; delete o.cnt[c.k]; renderCats(); renderInputs(); saveAll(); };
-    const addCat = () => {
-      const k = (prompt('추가할 항목 이름 (예: 악취, 대기질 문헌1)') || '').trim(); if (!k) return;
+    const addCat = async () => {
+      const r = await App.askText('측정 항목 추가', [{ label: '항목 이름', placeholder: '예: 악취, 대기질 문헌1' }, { label: '부호 (비우면 첫 글자)', placeholder: '예: O, A' }], '추가'); if (!r) return;
+      const k = (r[0] || '').trim(); if (!k) return;
       if (o.cats.some(c => c.k === k)) { App.toast('같은 이름의 항목이 이미 있습니다.', 'warn'); return; }
-      const pre = (prompt('부호 (예: O, A)', k.slice(0, 1)) || '').trim() || k.slice(0, 1);
+      const pre = (r[1] || '').trim() || k.slice(0, 1);
       o.cats.push({ k, pre, shape: 'circle', color: '#FFC107', suffix: '', mode: 'code', legend: '' }); renderCats(); renderInputs(); saveAll();
     };
     $('#measCats').addEventListener('click', e => {

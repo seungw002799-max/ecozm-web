@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const esc = v => App.esc(v);
   const S = () => (App.opts.sty = App.opts.sty || {});
   const raw = id => S()[id] || {};
   // 한 항목의 설정값 읽기 (없으면 기본값)

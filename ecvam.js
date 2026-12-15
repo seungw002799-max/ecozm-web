@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s);
-  const PROXY = 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
+  const PROXY = App.PROXY;
   const DEFAULT_KEY = 'CN9E-RM9Q-ITDJ-1ID6';   // 2026-11-11 승인, 등록 URL https://seungw002799-max.github.io
   const LAYERS = [
     { id: 'ecvam', label: '국토환경성평가지도 (종합)' },

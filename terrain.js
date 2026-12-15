@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const esc = v => App.esc(v);
   const SHP_URL = ['vendor/shp.min.js', 'https://cdn.jsdelivr.net/npm/shpjs@6.1.0/dist/shp.min.js'];
   const TW = '+towgs84=-115.80,474.99,674.11,1.16,-2.31,-1.63,6.43';
   const G0 = '+ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs';

@@ -502,7 +502,7 @@
   };
   document.addEventListener('pointerdown', ev => { if (ev.target.closest && (ev.target.closest('.float-pop') || ev.target.closest('[data-aopen]') || ev.target.closest('[data-elcfg]') || ev.target.closest('[data-slcfg]'))) return; document.querySelectorAll('.float-pop').forEach(p => { if (!p.hidden) { p.hidden = true; } }); openArr.clear(); }, true);
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape') App.closeFloat(); });
-  function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+  function esc(v) { return App.esc(v); }
   function arrowFeats() { return App.src.arrows.getFeatures().filter(f => f.get('theme') === App.theme); }
   function slStep(id, ax, lbl, a, b, v) { return `<div class="stepper"><span class="lbl">${lbl}</span><button type="button" data-slid="${id}" data-slax="${ax}" data-step="-0.5">${a}</button><input type="number" step="0.5" data-slid="${id}" data-slax="${ax}" value="${Number(v) || 0}"><button type="button" data-slid="${id}" data-slax="${ax}" data-step="0.5">${b}</button></div>`; }
   // 도면 명칭(사업지구·계획지구 등): 요소 목록의 다른 상자(방위표·축척바·범례)와 같은 모양
@@ -824,10 +824,11 @@
       const key = lf.get('kind') === 'adm' ? 'adm|' + lf.get('name') : App.protLabelKey(lf);
       App.opts.protLabelText = App.opts.protLabelText || {};
       const cur = App.opts.protLabelText[key] || lf.get('name') || '';
-      const v = prompt('지도에 표시할 명칭 (비우면 원래 이름)', cur);
-      if (v === null) return;
-      if (v.trim() === '' || v === lf.get('name')) delete App.opts.protLabelText[key]; else App.opts.protLabelText[key] = v;
-      App.saveOpts(); App.liveSets.forEach(s => s.changed()); redraw();
+      App.askText('지도에 표시할 명칭', [{ label: '명칭 (비우면 원래 이름)', value: cur }]).then(r => {
+        if (r === null) return; const v = r[0];
+        if (v.trim() === '' || v === lf.get('name')) delete App.opts.protLabelText[key]; else App.opts.protLabelText[key] = v;
+        App.saveOpts(); App.liveSets.forEach(s => s.changed()); redraw();
+      });
     }, true);
   }
 
@@ -1151,6 +1152,7 @@
         const blob = await new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(new Error('JPEG 생성 실패')), 'image/jpeg', 0.95));
         App.downloadBlob(blob, base + '.jpg');
       } else {
+        if (!window.jspdf) await window.loadLibScript('vendor/jspdf.umd.min.js');   // PDF 저장할 때만 받음
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF({ orientation: W >= H ? 'landscape' : 'portrait', unit: 'mm', format: [W, H] });
         doc.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, W, H);

@@ -6,7 +6,7 @@
 
   // 레이어 목록 (나중에 브이월드 자연공원·상수원보호구역 등을 같은 형식으로 추가)
   // 출처 표기: src = 기관/서비스명, tags = 연결 방식, extra = 보충 설명(아랫줄)
-  const PROXY = 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
+  const PROXY = App.PROXY;
   const VW = { src: '브이월드 2D데이터 API', tags: ['실시간'] };
   const EG = { src: '환경공간정보서비스 API', tags: ['실시간', '중계'], extra: '기후에너지환경부' };
   const KEI = { src: 'KEI 지역환경정보시스템 API', tags: ['실시간', '중계'], extra: '신산경표 산줄기 (박성태, 2010)' };
@@ -512,18 +512,29 @@
       // 자료 받기: 4개씩 동시에 받고(순서는 유지), 같은 범위로 다시 조회하면 이번 세션에서 받아 둔 자료를 그대로 사용
       const fetchOne = p => p.src === 'vworld' ? fetchVworld(p, q.b4326) : p.src === 'egis' ? fetchEgis(p, q.b4326) : p.src === 'kei' ? fetchKei(p, q.b4326) : p.src === 'nier' ? fetchNier(p, queryBox(Math.max(radQ, 20000)).b4326) : p.src === 'eco1' ? fetchEco1(p, q.b5186, msg, radQ) : p.src === 'local' ? fetchLocal(p, q.b4326) : p.src === 'wfsb' ? cachedWfs(p, q.b4326) : fetchEiagis(p, q.b4326);
       const bkey = q.b4326.map(v => v.toFixed(4)).join(',');
-      const got = new Array(chosen.length); let done = 0, next = 0;
-      const worker = async () => {
-        while (next < chosen.length) {
-          const i = next++, p = chosen[i], ck = p.id + '|' + bkey;
-          try { got[i] = fcCache.get(ck) || await fetchOne(p); if (!got[i].error) fcCache.set(ck, got[i]); }
-          catch (e) { got[i] = { error: e.message }; }
-          done++; msg.textContent = `레이어 받는 중... ${done} / ${chosen.length}`;
-        }
+      // 서버별로 따로 3개씩 동시에 받음 (브이월드·환경부·KEI·하천·물환경이 서로 기다리지 않게)
+      const got = new Array(chosen.length); let done = 0;
+      const srvOf = p => p.src === 'wfsb' ? 'wfsb:' + String(p.base || p.data || '').replace(/^https?:\/\/([^/]+).*$/, '$1') : p.src;
+      const queues = new Map();
+      chosen.forEach((p, i) => { const k = srvOf(p); if (!queues.has(k)) queues.set(k, []); queues.get(k).push(i); });
+      const runQ = async list => {
+        let next = 0;
+        const w = async () => {
+          while (next < list.length) {
+            const i = list[next++], p = chosen[i], ck = p.id + '|' + bkey;
+            try { got[i] = fcCache.get(ck) || await fetchOne(p); if (!got[i].error) fcCache.set(ck, got[i]); }
+            catch (e) { got[i] = { error: e.message }; }
+            done++; msg.textContent = `레이어 받는 중... ${done} / ${chosen.length}`;
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(3, list.length) }, w));
       };
       msg.textContent = `레이어 받는 중... 0 / ${chosen.length}`;
-      await Promise.all(Array.from({ length: Math.min(4, chosen.length) }, worker));
+      const tF = performance.now();
+      await Promise.all([...queues.values()].map(runQ));
+      App._protFetchMs = Math.round(performance.now() - tF);
       if (fcCache.size > 80) fcCache.clear();
+      const tC = performance.now(); App._protCalcT0 = tC;
       // 검토 반경 범위 (사업지구 경계에서 반경만큼): 레이어가 이 안에 얼마나 들어오는지 계산 + 지도에 표시
       let radBuf = null; try { radBuf = region ? areaClip : (radius > 0 ? site.buffer(radius, 32) : site); } catch (e) { radBuf = null; }
       App.src.pick.getFeatures().filter(f => f.get('src') === 'prot').forEach(f => App.src.pick.removeFeature(f));

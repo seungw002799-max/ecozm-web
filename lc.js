@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const $ = s => document.querySelector(s);
-  const PROXY = 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
+  const PROXY = App.PROXY;
   const BASE = 'https://api.mcee.go.kr/geoserver/ows';
   // 환경공간정보서비스 기본 스타일(SLD)과 같은 색
   const L3 = { 111: ['단독주거시설', '#FEE6C2'], 112: ['공동주거시설', '#E9C16F'], 121: ['공업시설', '#C08484'], 131: ['상업·업무시설', '#ED83B8'], 132: ['혼합지역', '#DFB0A4'],
@@ -25,7 +25,7 @@
   const LV_NAME = { 1: '대분류', 2: '중분류', 3: '세분류' };
 
   const O = () => { const o = App.opts.lc = App.opts.lc || {}; if (!o.level) o.level = 3; if (o.year == null) o.year = 'auto'; if (o.margin == null) o.margin = 300; if (!o.target) o.target = {}; return o; };
-  const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const esc = v => App.esc(v);
   const fmt = n => (Number(n) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const refreshMaps = () => App.liveSets.forEach(s => s.changed && s.changed());
   const codeAt = (f, lv) => { const c3 = f.get('c3'); return lv === 3 ? c3 : lv === 2 ? Math.floor(c3 / 10) * 10 : Math.floor(c3 / 100) * 100; };

@@ -52,6 +52,23 @@ App.emit = () => App.listeners.forEach(fn => { try { fn(); } catch (e) { console
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+/* 사이트 안 입력 창 (브라우저 기본 prompt 대신). fields: [{ label, value, placeholder }] → 값 배열 또는 null(취소) */
+App.askText = function (title, fields, okLabel) {
+  return new Promise(done => {
+    const bg = document.createElement('div'); bg.className = 'ask-bg';
+    bg.innerHTML = '<div class="ask-box" role="dialog"><div class="ask-h">' + esc(title) + '</div>' +
+      fields.map((f, i) => '<label class="field"><span>' + esc(f.label || '') + '</span><input type="text" data-ask="' + i + '" value="' + esc(f.value || '') + '" placeholder="' + esc(f.placeholder || '') + '"></label>').join('') +
+      '<div class="row ask-btns"><button type="button" class="btn" data-ask-x="1">취소</button><button type="button" class="btn primary" data-ask-ok="1">' + esc(okLabel || '확인') + '</button></div></div>';
+    document.body.appendChild(bg);
+    const ins = [...bg.querySelectorAll('[data-ask]')];
+    const end = v => { bg.remove(); done(v); };
+    bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-ask-x]')) end(null); else if (e.target.closest('[data-ask-ok]')) end(ins.map(x => x.value)); });
+    bg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } else if (e.key === 'Enter') { e.preventDefault(); end(ins.map(x => x.value)); } });
+    setTimeout(() => { if (ins[0]) { ins[0].focus(); ins[0].select(); } }, 0);
+  });
+};
+App.esc = esc;
+App.PROXY = 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
 function fmt(n) {
   return (Number(n) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -474,7 +491,7 @@ App.createLayerSet = function (getScale, live) {
   };
   set.changed = () => { set.around.changed(); set.inside.changed(); set.prot.changed(); set.sites.changed(); set.arrows.changed(); if (set.pick) set.pick.changed(); if (set.admin) set.admin.changed(); };
   set.tileSources = () => [set.base.getSource(), set.label.getSource()].filter(Boolean);
-  if (live) App.liveSets.push(set);
+  if (live) { App.liveSets.push(set); if (App.guardTilesSoon) App.guardTilesSoon(); }
   return set;
 };
 
@@ -988,7 +1005,7 @@ const TAB_NAMES = { terrain: '지형 분석', ecvam: '국토환경성평가', ec
 function guardTiles() {   // 숨겨진 지도(크기 0)에서 늦게 도착한 타일이 오류를 내지 않게 함
   (App.liveSets || []).forEach(s => { const m = s.base && s.base.getMapInternal && s.base.getMapInternal(); const q = m && m.tileQueue_; if (!q || q.__g) return; const pf = q.priorityFunction_; q.priorityFunction_ = e => (m.frameState_ ? pf(e) : Infinity); q.__g = 1; });
 }
-setInterval(() => { try { guardTiles(); } catch (e) { /* 무시 */ } }, 1500);   // 출력용 지도가 나중에 만들어져도 숨은 지도 타일 오류를 막음
+App.guardTilesSoon = () => { [0, 800, 2500].forEach(ms => setTimeout(() => { try { guardTiles(); } catch (e) { /* 무시 */ } }, ms)); };   // 지도 세트가 새로 생길 때만 (예전: 1.5초마다)
 function switchTab(name) {
   App.lastSub = App.lastSub || {}; try { guardTiles(); } catch (e) {}
   if (TAB_GROUPS[name]) name = App.lastSub[name] || TAB_GROUPS[name][0];

@@ -97,11 +97,12 @@
 
   function nameInput() { return $('#projName'); }
   function setName(n, auto) { curName = n || ''; autoNamed = !!auto; localStorage.setItem('ecoProjName', curName); localStorage.setItem('ecoProjAuto', autoNamed ? '1' : '0'); const i = nameInput(); if (i && i.value !== curName) i.value = curName; }
-  function ensureName() {
+  async function ensureName() {
     let n = (nameInput().value || '').trim();
     if (!n) {
       const s = App.sites.find(x => x.geometry);
-      n = prompt('사업명을 입력하세요 (저장 이름)', s ? s.name.replace(/\.[^.]+$/, '') : '');
+      const v = await App.askText('작업 저장', [{ label: '사업명 (저장 이름)', value: s ? s.name.replace(/\.[^.]+$/, '') : '' }], '저장');
+      n = v && v[0];
       if (!n || !n.trim()) return null;
       n = n.trim();
     }
@@ -116,7 +117,7 @@
   }
   async function saveProject(silent) {
     if (!App.sites.some(s => s.geometry)) { if (!silent) App.toast && App.toast('저장할 도면이 없습니다.', 'warn'); return; }
-    const name = silent ? curName : ensureName(); if (!name) return;
+    const name = silent ? curName : await ensureName(); if (!name) return;
     const d = collect(); d.name = name;
     await pPut(name, d);
     let f = false; try { f = await writeFolder(name, d); } catch (e) { if (!silent) App.toast && App.toast('작업 폴더에 쓰지 못했습니다: ' + e.message, 'warn'); }
@@ -124,9 +125,9 @@
     if (!silent) { App.toast && App.toast(`'${name}' 저장했습니다${f ? ' (작업 폴더에도 저장)' : ''}.`, 'ok'); }
     renderList();
   }
-  function exportFile() {
+  async function exportFile() {
     if (!App.sites.some(s => s.geometry)) { App.toast && App.toast('저장할 도면이 없습니다.', 'warn'); return; }
-    const name = ensureName(); if (!name) return;
+    const name = await ensureName(); if (!name) return;
     const d = collect(); d.name = name;
     App.downloadBlob(new Blob([JSON.stringify(d)], { type: 'application/json' }), safe(name) + '.ecozm');
   }
@@ -213,7 +214,7 @@
       } catch (err) { App.toast && App.toast('열지 못했습니다: ' + err.message, 'error'); }
     };
   }
-  function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
+  function esc(v) { return App.esc(v); }
 
   // ---- 자동 저장
   let timer = null, ready = false, lastSig = '';

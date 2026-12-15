@@ -242,7 +242,7 @@
   };
 
   // ------------------------------------------------------------ 탭 UI
-  const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const esc = v => App.esc(v);
   function renderRows() {
     const o = T();
     $('#tgtRows').innerHTML = o.rows.map((r, i) => `<div class="tgt-row">

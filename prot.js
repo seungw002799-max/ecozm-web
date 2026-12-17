@@ -4,6 +4,37 @@
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s);
 
+  // 깨진 면 도형 고치기: buffer(0) 은 고리 순서가 뒤섞인 큰 하천(예: 북한강)을 작은 조각으로 망가뜨린다.
+  // 고리(ring)마다 따로 면을 만들고(자기 교차는 선을 잘라 다시 면으로), 다른 고리 안에 들어간 고리는 구멍(짝홀 규칙)으로 처리
+  function fixPoly(g) {
+    try { if (g.isValid()) return g; } catch (e) { /* 아래에서 고침 */ }
+    const t = g.getGeometryType();
+    if (t !== 'Polygon' && t !== 'MultiPolygon') { try { return g.buffer(0); } catch (e) { return g; } }
+    try {
+      const fac = g.getFactory(), U = a => a.length ? jsts.operation.union.UnaryUnionOp.union(fac.createGeometryCollection(a)) : null;
+      const ringPoly = r => {
+        const p = fac.createPolygon(fac.createLinearRing(r.getCoordinates()));
+        if (p.isValid()) return p;
+        const pz = new jsts.operation.polygonize.Polygonizer(); pz.add(U([fac.createLineString(r.getCoordinates())]));
+        return U(pz.getPolygons().toArray()) || p.buffer(0);
+      };
+      const rings = [];
+      for (let i = 0; i < g.getNumGeometries(); i++) {
+        const p = g.getGeometryN(i), rs = [p.getExteriorRing()];
+        for (let k = 0; k < p.getNumInteriorRing(); k++) rs.push(p.getInteriorRingN(k));
+        rs.forEach(r => { if (r.getNumPoints() < 4) return; const q = ringPoly(r); if (q && q.getArea() > 0) rings.push({ q, a: q.getArea() }); });
+      }
+      rings.sort((x, y) => y.a - x.a);
+      rings.forEach((x, i) => { let d = 0; const ip = x.q.getInteriorPoint(), ev = x.q.getEnvelopeInternal(); for (let k = 0; k < i; k++) { const o = rings[k]; if (o.a > x.a && o.q.getEnvelopeInternal().contains(ev)) { try { if (o.q.contains(ip)) d++; } catch (e) { /* 무시 */ } } } x.d = d; });
+      let s = U(rings.filter(x => x.d % 2 === 0).map(x => x.q));
+      const h = U(rings.filter(x => x.d % 2 === 1).map(x => x.q));
+      if (s && h) s = s.difference(h);
+      if (s && !s.isEmpty()) return s;
+    } catch (e) { /* 아래 */ }
+    try { return g.buffer(0); } catch (e) { return g; }
+  }
+  App.fixPoly = fixPoly;
+
   // 레이어 목록 (나중에 브이월드 자연공원·상수원보호구역 등을 같은 형식으로 추가)
   // 출처 표기: src = 기관/서비스명, tags = 연결 방식, extra = 보충 설명(아랫줄)
   const PROXY = App.PROXY;
@@ -373,12 +404,12 @@
     const ids = [...new Map((list.features || []).map(f => [f.properties.id, f.properties])).values()];
     const feats = [];
     for (const pr of ids) {
-      const key = p.typename + '|' + pr.id; let c = await rget(key);
+      const key = 'v2|' + p.typename + '|' + pr.id; let c = await rget(key);
       if (!c || Date.now() - c.t > RCACHE_DAYS * 864e5) {
         const j = await get(`${base}&srsName=EPSG:4326&CQL_FILTER=${encodeURIComponent('id=' + pr.id)}`, 150000);
         const f = (j.features || [])[0]; if (!f || !f.geometry) continue;
         let geom = f.geometry;
-        try { const rd = new jsts.io.GeoJSONReader(), wr = new jsts.io.GeoJSONWriter(); geom = wr.write(jsts.simplify.DouglasPeuckerSimplifier.simplify(rd.read(geom), 0.00002)); } catch (e) { /* 원본 사용 */ }   // 약 2m 단위로 단순화
+        try { const rd = new jsts.io.GeoJSONReader(), wr = new jsts.io.GeoJSONWriter(); let jg = fixPoly(rd.read(geom)); const sg = jsts.simplify.TopologyPreservingSimplifier.simplify(jg, 0.00002); geom = wr.write(sg.isValid() ? sg : jg); } catch (e) { /* 원본 사용 */ }   // 깨진 도형 고친 뒤 약 2m 단위로 단순화
         c = { t: Date.now(), geom, props: f.properties || pr }; rput(key, c);
       }
       feats.push({ type: 'Feature', geometry: c.geom, properties: { name: p.name(c.props || pr) } });
@@ -447,7 +478,7 @@
     const rd = new jsts.io.GeoJSONReader(); let g = null; const names = [];
     for (const f of fs) {
       const tf = a => typeof a[0] === 'number' ? proj4('EPSG:4326', 'EPSG:5186', [a[0], a[1]]) : a.map(tf);
-      let jg; try { jg = rd.read({ type: f.geometry.type, coordinates: tf(f.geometry.coordinates) }); if (!jg.isValid()) jg = jg.buffer(0); } catch (e2) { continue; }
+      let jg; try { jg = fixPoly(rd.read({ type: f.geometry.type, coordinates: tf(f.geometry.coordinates) })); } catch (e2) { continue; }
       let a = 0; try { a = jg.intersection(site).getArea(); } catch (e2) { a = jg.intersects(site) ? 1 : 0; }
       if (a < 1) continue;   // 경계에 살짝 닿기만 한 시군구는 제외 (1㎡ 미만)
       names.push((f.properties || {}).sig_kor_nm || ''); g = g ? g.union(jg) : jg;
@@ -552,7 +583,7 @@
           // 4326 -> 5186 (Z 제거)
           const tf = c => (typeof c[0] === 'number') ? (fc._crs5186 ? [c[0], c[1]] : proj4('EPSG:4326', 'EPSG:5186', [c[0], c[1]])) : c.map(tf);
           const g5 = { type: f.geometry.type, coordinates: tf(f.geometry.coordinates) };
-          let jg; try { jg = rd.read(g5); if (!jg.isValid()) jg = jg.buffer(0); } catch (e) { return; }
+          let jg; try { jg = fixPoly(rd.read(g5)); } catch (e) { return; }
           const dist = jg.distance(site);
           if (p.overlapOnly && dist > 0) { nbr.push({ jg, g5: disp(jg, g5, clipBig), dist, name: (f.properties || {}).name || '' }); return; }   // 표에는 속한 유역만
           if (scope !== 'sigg' && dist > radius) return;     // 반경 밖은 제외

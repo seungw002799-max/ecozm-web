@@ -197,7 +197,7 @@
         const fc = await App.protFetchLayer(r.id, b4);
         const byName = new Map(), pieces = [];
         (fc.features || []).forEach(f => {
-          let g; try { g = rd.read(fc5186(f.geometry)); if (!g.isValid()) g = g.buffer(0); g = g.intersection(clip); } catch (e) { return; }
+          let g; try { g = rd.read(fc5186(f.geometry)); if (!g.isValid()) g = App.fixPoly ? App.fixPoly(g) : g.buffer(0); g = g.intersection(clip); } catch (e) { return; }
           if (g.isEmpty()) return;
           const nm = (f.properties && f.properties.name) || r.cls;
           const of = new ol.Feature(to3857(g)); of.set('tk', 'river'); of.set('rid', r.id); of.set('name', nm);

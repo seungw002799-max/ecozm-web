@@ -10,7 +10,7 @@
   const fmt = n => (Number(n) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const f1 = n => (Number(n) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const refreshMaps = () => App.liveSets.forEach(s => { if (s.refresh) s.refresh(); s.changed && s.changed(); });
-  const O = () => { const o = App.opts.zone = App.opts.zone || {}; if (o.margin == null) o.margin = 500; if (!o.show) o.show = { A: true, D: true, E: false }; if (!o.scheme) o.scheme = 'plan'; if (!o.target) o.target = {}; if (o.label == null) o.label = false; return o; };
+  const O = () => { const o = App.opts.zone = App.opts.zone || {}; if (o.margin == null) o.margin = 500; if (!o.show) o.show = { A: true, D: true, E: false }; if (!o.scheme) o.scheme = 'plan'; if (!o.target) o.target = {}; if (o.label == null) o.label = false; if (o.pat == null) o.pat = true; return o; };
 
   // ------------------------------------------------------------ 자료 (브이월드 2D데이터)
   const GROUPS = { A: '용도지역', D: '용도지구', E: '기타' };
@@ -73,7 +73,7 @@
       if (!z) z = /주거/.test(un) ? ZA[3] : /상업/.test(un) ? ZA[7] : /공업/.test(un) ? ZA[11] : /녹지/.test(un) ? ZA[15] : null;
       if (z) s = o.scheme === 'luc' ? { bg: ZB[z[0]] || z[1], pat: null, line: null, std: !!ZB[z[0]] } : { bg: z[1], pat: z[2] || null, line: null, std: true };
       else s = { bg: '#EEEEEE', pat: null, line: '#999999', std: false };
-      if (s.bg == null && !s.pat) s.line = '#999999';   // 무색 관리지역: 경계만 옅게
+      if (s.bg == null && g === 'A') s.bg = '#FFFFFF';   // 무색(계획관리·관리지역): 도면 종이색(흰색)으로 채워 위성사진이 비치지 않게
     } else {
       const z = (g === 'D' ? ZD : ZE).find(x => x[0].test(un)) || (g === 'D' ? ZD.find(x => x[0].test(un.replace(/\s/g, ''))) : null);
       s = z ? { bg: z[1], pat: z[2] || null, line: z[3] || null, dash: z[4] || 'solid', std: true } : NOSTD;
@@ -86,14 +86,14 @@
   function pattern(bg, p, pxmm) {
     const k = [bg, p.t, p.c, p.sp, p.d, Math.round(pxmm * 20)].join('|');
     if (PAT.has(k)) return PAT.get(k);
-    const sp = Math.max(3, p.sp * pxmm), lw = Math.max(1, 0.18 * pxmm);
+    const sp = Math.max(3, p.sp * pxmm), lw = Math.max(0.8, 0.13 * pxmm);
     const cv = document.createElement('canvas');
     let w = sp, h = sp;
     if (p.t === 'hatch') { w = h = Math.max(4, Math.round(sp * Math.SQRT2)); } else if (p.t === 'hline') { w = 8; h = Math.max(3, Math.round(sp)); } else { w = h = Math.max(4, Math.round(sp)); }
     cv.width = w; cv.height = h;
     const x = cv.getContext('2d');
     if (bg) { x.fillStyle = bg; x.fillRect(0, 0, w, h); }
-    x.strokeStyle = p.c; x.fillStyle = p.c; x.lineWidth = lw;
+    x.strokeStyle = p.c; x.fillStyle = p.c; x.lineWidth = lw; x.globalAlpha = 0.7;
     if (p.t === 'hatch') { x.beginPath(); for (let i = -1; i <= 1; i++) { x.moveTo(i * w, h); x.lineTo(i * w + w, 0); } x.stroke(); }
     else if (p.t === 'hline') { x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke(); }
     else { const r = Math.max(1, (p.d || 1) * pxmm / 2); x.beginPath(); x.arc(w / 2, h / 2, Math.min(r, w / 2 - lw), 0, Math.PI * 2); if (p.t === 'dot') x.fill(); else x.stroke(); }
@@ -126,11 +126,11 @@
     if (App.theme !== 'zone' || f.get('g') !== g) return null;
     const s = spec(g, f.get('un')), dpr = set && set.expPr ? 1 : (window.devicePixelRatio || 1), pxmm = PX96 * (sc || 1) * dpr;
     let fill = null;
-    if (s.pat) fill = new ol.style.Fill({ color: pattern(s.bg, s.pat, pxmm) });
+    if (s.pat && O().pat !== false) fill = new ol.style.Fill({ color: pattern(s.bg, s.pat, pxmm) });
     else if (s.bg) fill = new ol.style.Fill({ color: s.bg });
     const lwmm = g === 'A' ? 0.12 : 0.3;
     const stroke = s.line ? new ol.style.Stroke({ color: s.line, width: Math.max(0.6, lwmm * PX96 * (sc || 1)), lineDash: DASH[s.dash] ? DASH[s.dash].map(v => v * PX96 * (sc || 1)) : undefined })
-      : (s.bg ? new ol.style.Stroke({ color: 'rgba(0,0,0,0.35)', width: Math.max(0.4, 0.08 * PX96 * (sc || 1)) }) : null);
+      : (s.bg ? new ol.style.Stroke({ color: '#555555', width: Math.max(0.7, 0.15 * PX96 * (sc || 1)) }) : null);
     const st = new ol.style.Style({ fill, stroke, zIndex: g === 'A' ? 0 : 1 });
     if (O().label) {
       const lp = labelPt(f, set);
@@ -161,7 +161,7 @@
     ctx.save();
     ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
     ctx.fillStyle = s.bg || '#fff'; ctx.fillRect(x, y, w, h);
-    const p = s.pat;
+    const p = O().pat !== false ? s.pat : null;
     if (p) {
       const sp = Math.max(0.8, p.sp * 0.6);
       ctx.strokeStyle = p.c; ctx.fillStyle = p.c; ctx.lineWidth = 0.15;
@@ -410,6 +410,8 @@
     $('#zoneMargin').addEventListener('change', e => { o.margin = Math.max(0, Number(e.target.value) || 0); App.saveOpts(); });
     $('#zoneScheme').addEventListener('change', e => { o.scheme = e.target.value; SPEC.clear(); App.saveOpts(); render(); refreshMaps(); App.emit(); if (App.layout && App.layout.redraw) App.layout.redraw(); });
     $('#zoneLabel').addEventListener('change', e => { o.label = e.target.checked; App.saveOpts(); refreshMaps(); });
+    $('#zonePat').checked = o.pat !== false;
+    $('#zonePat').addEventListener('change', e => { o.pat = e.target.checked; App.saveOpts(); refreshMaps(); App.emit(); if (App.layout && App.layout.redraw) App.layout.redraw(); });
     $('#btnZoneRun').addEventListener('click', run);
     $('#zoneFix').addEventListener('change', e => { const c = e.target.dataset.zonefix; if (c == null) return; const v = Number(e.target.value); if (v > 0) o.target[c] = v; else delete o.target[c]; App.saveOpts(); render(); });
     $('#btnZoneCopy').addEventListener('click', copyTable);

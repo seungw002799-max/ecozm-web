@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>도면 출력 관련</title>
 <link rel="stylesheet" href="vendor/ol.css">
-<link rel="stylesheet" href="app.css?v=20261215m">
-<link rel="stylesheet" href="theme.css?v=20261215m">
+<link rel="stylesheet" href="app.css?v=20261217a">
+<link rel="stylesheet" href="theme.css?v=20261217a">
 </head>
 <body>
 <header class="topbar">
@@ -22,7 +22,7 @@
       <span class="tab-sep"></span>
       <button class="tab" data-tab="eia" type="button">주변 평가사업</button>
       <button class="tab" hidden data-tab="layout" type="button">도면 출력</button>
-      <button class="tab" hidden data-tab="ecvam" type="button"></button><button class="tab" hidden data-tab="eco" type="button"></button><button class="tab" hidden data-tab="prot" type="button"></button><button class="tab" hidden data-tab="target" type="button"></button><button class="tab" hidden data-tab="meas" type="button"></button><button class="tab" hidden data-tab="lc" type="button"></button>
+      <button class="tab" hidden data-tab="ecvam" type="button"></button><button class="tab" hidden data-tab="eco" type="button"></button><button class="tab" hidden data-tab="prot" type="button"></button><button class="tab" hidden data-tab="target" type="button"></button><button class="tab" hidden data-tab="meas" type="button"></button><button class="tab" hidden data-tab="lc" type="button"></button><button class="tab" hidden data-tab="zone" type="button"></button>
   </nav>
   <div class="topbar-right" id="healthInfo"></div>
 </header>
@@ -280,6 +280,32 @@
         </section>
         <div id="lcLayoutSlot" class="layout-slot"></div>
       </div>
+      <!-- ===================== 용도지역·용도지구 탭 ===================== -->
+      <div id="tabZone" class="tabpane" hidden>
+        <div class="view-toggle" data-embed="zone"><button type="button" data-view="map">작업</button><button type="button" data-view="print" class="on">출력</button></div>
+        <section class="card-section">
+          <h2>용도지역·용도지구</h2>
+          <div class="src-note">출처 : 브이월드 2D데이터 (국토교통부 도시계획정보) <span class="tag">실시간</span></div>
+          <label class="field"><span>색 기준</span><select id="zoneScheme"><option value="plan">도시·군관리계획 도면 표시기준 (무늬 포함)</option><option value="luc">토지이용계획확인서 확인도면 색 (용도지역)</option></select></label>
+          <label class="unit-input"><span class="lbl">주변 표시 범위</span><input type="number" id="zoneMargin" min="0" step="100" value="500"><span class="unit">m</span></label>
+          <div class="row"><button id="btnZoneRun" class="btn primary wide" type="button">용도지역·지구 불러오기 · 면적 계산</button></div>
+          <div id="zoneMsg" class="progress" hidden></div>
+          <div class="zone-show"><span class="key-name">지도에 표시</span>
+            <label class="check"><input type="checkbox" id="zoneShowA"> 용도지역</label>
+            <label class="check"><input type="checkbox" id="zoneShowD"> 용도지구</label>
+            <label class="check"><input type="checkbox" id="zoneShowE"> 기타 (용도구역·지구단위계획구역·도시계획시설 등)</label>
+            <label class="check"><input type="checkbox" id="zoneLabel"> 지도에 이름 표시</label>
+          </div>
+          <div class="mapopts" id="zoneOpts"></div>
+          <div id="zoneResult" hidden>
+            <div class="fix-box"><span class="key-name">면적 보정</span><ul class="bullets"><li>발주처 면적을 넣으면 면적을 같은 비율로 맞춥니다</li><li>비우면 도면 면적 그대로</li></ul><div id="zoneFix"></div></div>
+            <div id="zoneTables"></div>
+            <div class="row"><button id="btnZoneCopy" class="btn" type="button">표·문장 복사</button></div>
+            <div class="hint">· 색·무늬: 도시·군관리계획수립지침 도면 표시기준(1/5,000). 번호 없는 '초록'은 보이도록 진한 초록으로 표시합니다.<br>· 표시기준에 없는 구역(성장관리방안 수립지역 등)은 회색 점선으로 표시합니다.</div>
+          </div>
+        </section>
+        <div id="zoneLayoutSlot" class="layout-slot"></div>
+      </div>
       <!-- ===================== 지형 분석 (표고·경사) ===================== -->
       <div id="tabTerrain" class="tabpane" hidden>
         <div class="view-toggle" data-embed="terrain"><button type="button" data-view="map" class="on">작업</button><button type="button" data-view="print">출력</button></div>
@@ -492,17 +518,17 @@
 <script src="vendor/ol.js"></script>
 <script src="vendor/proj4.js"></script>
 <script src="vendor/jsts.min.js"></script>
-<script src="cad.js?v=20261215m"></script>
-<script src="backend.js?v=20261215m"></script>
-<script src="app.js?v=20261215m"></script>
-<script src="ecvam.js?v=20261215m"></script>
-<script src="prot.js?v=20261215m"></script> <script src="target.js?v=20261215m"></script> <script src="meas.js?v=20261215m"></script> <script src="lc.js?v=20261215m"></script> <script src="flow.js?v=20261215m"></script> <script src="style.js?v=20261215m"></script> <script src="eia.js?v=20261215m"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261215m"></script> <script src="terrain3d.js?v=20261215m"></script>
-<script src="landslide.js?v=20261215m"></script>
-  <script src="admin2.js?v=20261215m"></script>
-  <script src="measure.js?v=20261215m"></script>
-  <script src="pick.js?v=20261215m"></script>
-  <script src="project.js?v=20261215m"></script>
-<script src="tabletools.js?v=20261215m"></script>
-<script src="app2.js?v=20261215m"></script>
+<script src="cad.js?v=20261217a"></script>
+<script src="backend.js?v=20261217a"></script>
+<script src="app.js?v=20261217a"></script>
+<script src="ecvam.js?v=20261217a"></script>
+<script src="prot.js?v=20261217a"></script> <script src="target.js?v=20261217a"></script> <script src="meas.js?v=20261217a"></script> <script src="lc.js?v=20261217a"></script> <script src="zoning.js?v=20261217a"></script> <script src="flow.js?v=20261217a"></script> <script src="style.js?v=20261217a"></script> <script src="eia.js?v=20261217a"></script> <script src="vendor/delaunator.min.js"></script> <script src="terrain.js?v=20261217a"></script> <script src="terrain3d.js?v=20261217a"></script>
+<script src="landslide.js?v=20261217a"></script>
+  <script src="admin2.js?v=20261217a"></script>
+  <script src="measure.js?v=20261217a"></script>
+  <script src="pick.js?v=20261217a"></script>
+  <script src="project.js?v=20261217a"></script>
+<script src="tabletools.js?v=20261217a"></script>
+<script src="app2.js?v=20261217a"></script>
 </body>
 </html>

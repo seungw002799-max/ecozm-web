@@ -755,3 +755,14 @@ details.mc-card[open] > summary.mc-sum .mc-more { background: var(--accent-soft)
 .ask-box { background: #fff; border-radius: 8px; padding: 16px; width: 340px; box-shadow: 0 8px 30px rgba(0,0,0,.2); display: flex; flex-direction: column; gap: 8px; }
 .ask-h { font-weight: 700; margin-bottom: 4px; }
 .ask-btns { justify-content: flex-end; gap: 6px; margin-top: 4px; }
+
+/* 용도지역·용도지구 (zoning.js) */
+.zone-show { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 4px; align-items: center; }
+.zone-show .key-name { width: 100%; }
+.zone-sw { display: inline-block; width: 14px; height: 12px; border: 1px solid #888; border-radius: 2px; margin-right: 6px; vertical-align: -2px; background-size: auto; }
+.zone-tbl td.zl { text-align: left; white-space: normal; word-break: keep-all; color: inherit; }
+.zone-tbl tr.sum td.zl { text-align: center; }
+.zone-tbl tr.zone-near td { color: #667; }
+.zone-tbl tr.zone-near td[colspan] { text-align: center; }
+.zone-sent { font-size: 12px; line-height: 1.55; background: #f7f9fb; border: 1px solid #d5d9e2; border-radius: 6px; padding: 6px 8px; margin: 4px 0 10px; }
+.zone-tbl td:nth-child(2), .zone-tbl td:nth-child(3) { text-align: right; }

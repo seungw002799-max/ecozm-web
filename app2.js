@@ -216,10 +216,11 @@
       if (App.theme === 'prot' && App.slideLegend && !hide['slide']) App.slideLegend().forEach(r => rows.push(r));   // 산사태위험지도 등급
       if (App.theme === 'meas' && App.measLegend) App.measLegend().forEach(r => rows.push(r));
     if (App.theme === 'lc' && App.lcLegend) App.lcLegend().forEach(r => rows.push(r));
+    if (App.theme === 'zone' && App.zoneLegend) App.zoneLegend().forEach(r => rows.push(r));   // 용도지역·지구 (무늬 칸)
     if (App.theme === 'terrain' && App.terrainLegend) App.terrainLegend().forEach(r => rows.push(r));   // 표고·경사 구간
     if ((App.theme === 'target' || App.theme === 'meas') && App.targetLegend) App.targetLegend().filter(r => !hide['t:' + r.t]).forEach(r => rows.push({ t: r.t, prot: { color: r.color, dash: 'solid', id: 't' } }));
     // 행정구역 경계는 범례에 넣지 않음 (보통 범례에 들어가지 않음)
-    if (rows.length === 1 && ['target', 'meas', 'lc', 'terrain', 'prot'].includes(App.theme)) return null;   // 넣을 항목이 없으면 범례 상자도 안 그림
+    if (rows.length === 1 && ['target', 'meas', 'lc', 'zone', 'terrain', 'prot'].includes(App.theme)) return null;   // 넣을 항목이 없으면 범례 상자도 안 그림
       let tw = 0;
       rows.forEach(r => { if (!r.head) tw = Math.max(tw, textW(ctx, r.t, f, false)); });
       // 열 수: 직접 정하거나(1~4), 자동이면 항목이 많을 때(15개 넘음) 2열
@@ -241,7 +242,8 @@
             setFont(ctx, f, !!r.head); ctx.fillStyle = '#000'; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
             if (r.head) { setFont(ctx, hf, true); ctx.fillText(r.t, x + pad, ry + (headH - hf * PT) / 2); return; }
             const bx = x + pad, by = ry + rowH * 0.15, bh = rowH * 0.7;
-            if (r.ecolor) {
+            if (r.paint) { r.paint(ctx, bx, by, sw, bh); }
+            else if (r.ecolor) {
               ctx.fillStyle = r.ecolor; ctx.fillRect(bx, by, sw, bh);
               ctx.lineWidth = 0.15; ctx.strokeStyle = '#555'; ctx.strokeRect(bx, by, sw, bh);
             } else if (r.adm) {

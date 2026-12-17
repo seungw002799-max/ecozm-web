@@ -157,6 +157,7 @@
     const rowOf = s => { const b = $(s); return b && b.closest('.row, .eia-head'); };
     if (rowOf('#btnCopy')) mount(rowOf('#btnCopy'), { inside: true, only: ['png'], name: '생태자연도_등급별면적', get: () => T('#areaTable'), watch: '#areaTable' });
     if (rowOf('#btnLcCopy')) mount(rowOf('#btnLcCopy'), { inside: true, only: ['xlsx', 'png'], name: '토지피복_생태면적률', get: () => T('#lcWTable'), watch: '#lcResult' });
+    if (rowOf('#btnZoneCopy')) mount(rowOf('#btnZoneCopy'), { inside: true, only: ['xlsx', 'png'], name: '용도지역_면적', get: () => joinTables([...document.querySelectorAll('#zoneTables table')].map(fromTable)), watch: '#zoneResult' });
     if (rowOf('#btnTerCopy')) mount(rowOf('#btnTerCopy'), { inside: true, only: ['xlsx'], name: '지형분석_표고경사', get: () => joinTables([...document.querySelectorAll('#terResult table')].map(fromTable)), watch: '#terResult' });
     if (rowOf('#btnEiaCsv')) mount(rowOf('#btnEiaCsv'), { inside: true, only: ['copy', 'xlsx'], name: '주변_평가사업', get: () => T('#eiaTable'), watch: '#eiaResult' });
     if ($('#protTable')) mount('#protTable', { name: '레이어모음_조회결과', get: () => App.protTableRows && App.protTableRows(), watch: '#protTable' });

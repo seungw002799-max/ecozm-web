@@ -59,7 +59,7 @@
   const fullWater = n => /보호구역$/.test(n) ? n : n + ' 상수원보호구역';
   App.waterName = p => { const a = String(p.alias || '').trim(); if (a && a !== '상수원보호구역' && /상수원|보호구역|수원지/.test(a)) return fullWater(a); const t = App.waterNames[App.waterUid(p)]; return t && t.n ? fullWater(t.n) : App.WATER_UNK; };
   App.waterInfo = App.waterInfo || {};
-  const NAMES_URL = 'https://ecozm-proxy.seungw002799.workers.dev/names?l=water';
+  const NAMES_URL = App.ON_CF ? location.origin + '/px/names?l=water' : 'https://ecozm-proxy.seungw002799.workers.dev/names?l=water';
   App.loadWaterNames = async () => { try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 6000); const r = await fetch(NAMES_URL, { signal: ac.signal, cache: 'no-store' }); clearTimeout(tm); if (r.ok) App.waterNames = await r.json(); } catch (e) { /* 명칭표를 못 받아도 조회는 계속 */ } return App.waterNames; };
   App.saveWaterName = async (uids, name) => { const r = await fetch(NAMES_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ uids, name }) }); if (!r.ok) throw new Error('저장 실패 (HTTP ' + r.status + ')'); App.waterNames = await r.json(); return App.waterNames; };
   // 야생생물 보호구역: 자료 명칭이 옛 법령 이름(야생동·식물)이라 현행 이름으로 표기

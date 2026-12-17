@@ -68,7 +68,8 @@ App.askText = function (title, fields, okLabel) {
   });
 };
 App.esc = esc;
-App.PROXY = 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
+App.ON_CF = /\.pages\.dev$/.test(location.hostname);   // Cloudflare Pages(사내 IP 제한)에서는 같은 주소의 중계(/px) 사용
+App.PROXY = App.ON_CF ? location.origin + '/px?url=' : 'https://ecozm-proxy.seungw002799.workers.dev/?url=';
 function fmt(n) {
   return (Number(n) || 0).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }

@@ -674,7 +674,11 @@ function autoLayers(layers) {
   const re = /경계|구역|부지|지구|노선|계획|사업|용지|boundary|limit|site/i;
   let any = false;
   layers.forEach(l => { l.checked = l.closed > 0 && re.test(l.name); if (l.checked) any = true; });
-  if (!any) layers.forEach(l => { l.checked = l.closed > 0; });
+  // 닫힌 선이 없으면 (끊긴 경계선 도면) 이름이 맞는 선 레이어 -> 닫힌 선 레이어 -> 선 레이어가 하나뿐이면 그것
+  const hasLine = l => Object.keys(l.types || {}).some(t => t !== 'Point');
+  if (!any) layers.forEach(l => { l.checked = hasLine(l) && re.test(l.name); if (l.checked) any = true; });
+  if (!any) layers.forEach(l => { l.checked = l.closed > 0; if (l.checked) any = true; });
+  if (!any) { const ls = layers.filter(hasLine); if (ls.length === 1) ls[0].checked = true; }
 }
 
 function renderCard(s) {

@@ -122,6 +122,131 @@
     return { geom: J0.union(keep.map(p => J0.fac.createPolygon(p.getExteriorRing().getCoordinates()))), parts: keep.length, dropped: parts.length - keep.length };
   }
 
+  // ---------------------------------------------------------------- 끊긴 선 자동 연결 (2026-12-18)
+  // 열린 선들을 (1) 거의 붙은 끝점 모으기 (2) 부풀려 닫은 외곽을 따라 큰 틈 잇기 (3) 짧은 틈부터 끝점-끝점 / 연장 / 선에 붙임 순으로 잇기
+  // 한 뒤 면으로 만든다. 그래도 못 닫힌 구간은 그 주변만 틈 메우기(부풀렸다 줄이기)로 채운다.
+  // u = 1m 에 해당하는 도면 단위 (m 도면 1, mm 도면 1000)
+  function joinOpenLines(openCoords, u, opt) {
+    const fac = new jsts.geom.GeometryFactory(), C = (x, y) => new jsts.geom.Coordinate(x, y);
+    const mkLine = cs => fac.createLineString(cs.map(p => C(p[0], p[1])));
+    const U = a => jsts.operation.union.UnaryUnionOp.union(fac.createGeometryCollection(a));
+    const maxGap = (Number(opt.joinMax) || 100) * u, snap = 0.05 * u, G = (Number(opt.joinGuide) || 20) * u, thr = 5 * u;
+    const steps = [0.01, 0.1, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500].map(v => v * u).filter(v => v < maxGap).concat([maxGap]);
+    let cur = openCoords.filter(c => c.length >= 2).map(c => c.slice());
+    let snapped = 0;
+    { // (1) snap 안의 끝점은 한 점으로
+      const cell = new Map();
+      cur.forEach(c => [0, c.length - 1].forEach(k => {
+        const p = c[k], gx = Math.floor(p[0] / snap), gy = Math.floor(p[1] / snap); let hit = null;
+        for (let dx = -1; dx <= 1 && !hit; dx++) for (let dy = -1; dy <= 1 && !hit; dy++) { const L = cell.get((gx + dx) + ',' + (gy + dy)); if (L) hit = L.find(q => Math.hypot(q[0] - p[0], q[1] - p[1]) <= snap) || null; }
+        if (hit) { if (hit !== p) { c[k] = hit; snapped++; } } else { const kk = gx + ',' + gy; if (!cell.has(kk)) cell.set(kk, []); cell.get(kk).push(p); }
+      }));
+      cur = cur.map(c => c.filter((p, k) => k === 0 || p[0] !== c[k - 1][0] || p[1] !== c[k - 1][1])).filter(c => c.length >= 2);
+    }
+    const joins = [];
+    const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); const q = [a[0] + t * dx, a[1] + t * dy]; return { d: Math.hypot(p[0] - q[0], p[1] - q[1]), q }; };
+    const ray = (p, v, a, b) => { const ex = b[0] - a[0], ey = b[1] - a[1], den = v[0] * ey - v[1] * ex; if (Math.abs(den) < 1e-12) return null; const wx = a[0] - p[0], wy = a[1] - p[1]; const t = (wx * ey - wy * ex) / den, s = (wx * v[1] - wy * v[0]) / den; return (t > 0 && s >= 0 && s <= 1) ? { d: t, q: [p[0] + t * v[0], p[1] + t * v[1]] } : null; };
+    const elen = e => { let s = 0; for (let k = 1; k < e.length; k++) s += Math.hypot(e[k][0] - e[k - 1][0], e[k][1] - e[k - 1][1]); return s; };
+    let edges = [], dangles = [], grid = null, CS = 1;
+    const analyse = () => {
+      const noded = U(cur.map(mkLine));
+      edges = [];
+      for (let i = 0; i < noded.getNumGeometries(); i++) { const cs = noded.getGeometryN(i).getCoordinates().map(c => [c.x, c.y]); if (cs.length >= 2) edges.push(cs); }
+      const key = p => p[0] + ',' + p[1], deg = new Map();
+      edges.forEach(e => [e[0], e[e.length - 1]].forEach(p => deg.set(key(p), (deg.get(key(p)) || 0) + 1)));
+      dangles = [];
+      edges.forEach((e, ei) => [[e[0], e[1]], [e[e.length - 1], e[e.length - 2]]].forEach(([p, q]) => {
+        if (deg.get(key(p)) !== 1) return;
+        const L = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; dangles.push({ p, u: [(p[0] - q[0]) / L, (p[1] - q[1]) / L], ei, used: false });
+      }));
+      // 선분 격자 (가까운 선분만 찾기)
+      CS = Math.max(maxGap / 4, 1e-6); grid = new Map();
+      edges.forEach((e, ei) => { for (let k = 1; k < e.length; k++) { const a = e[k - 1], b = e[k]; const x0 = Math.floor(Math.min(a[0], b[0]) / CS), x1 = Math.floor(Math.max(a[0], b[0]) / CS), y0 = Math.floor(Math.min(a[1], b[1]) / CS), y1 = Math.floor(Math.max(a[1], b[1]) / CS);
+        for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) { const kk = gx + ',' + gy; if (!grid.has(kk)) grid.set(kk, []); grid.get(kk).push(ei * 1e6 + k); } } });
+    };
+    const nearSegs = (p, r) => { const out = new Set(), n = Math.ceil(r / CS), gx = Math.floor(p[0] / CS), gy = Math.floor(p[1] / CS); for (let dx = -n; dx <= n; dx++) for (let dy = -n; dy <= n; dy++) { const L = grid.get((gx + dx) + ',' + (gy + dy)); if (L) L.forEach(v => out.add(v)); } return out; };
+    // 자기 선을 거꾸로 따라가는 연결은 뺌
+    const okDir = (A, q, any) => { const vx = q[0] - A.p[0], vy = q[1] - A.p[1], L = Math.hypot(vx, vy); if (!L) return false; if (!any && (vx * A.u[0] + vy * A.u[1]) / L < -0.3) return false; const e = edges[A.ei]; for (let k = 1; k < e.length; k++) if (segD(q, e[k - 1], e[k]).d < Math.max(1e-6, L * 1e-3)) return false; return true; };
+
+    // (2) 큰 틈: 부풀려 닫은 외곽 테두리가 선에서 떨어져 지나가는 구간의 양 끝 끝점끼리 잇기
+    let guide = null;
+    try {
+      const bp = new jsts.operation.buffer.BufferParameters(); bp.setQuadrantSegments(2);
+      const grown = U(cur.map(c => jsts.operation.buffer.BufferOp.bufferOp(jsts.simplify.DouglasPeuckerSimplifier.simplify(mkLine(c), G / 4), G, bp)));
+      const sh = []; for (let i = 0; i < grown.getNumGeometries(); i++) sh.push(fac.createPolygon(grown.getGeometryN(i).getExteriorRing().getCoordinates()));
+      guide = jsts.operation.buffer.BufferOp.bufferOp(U(sh), -G, bp);
+    } catch (e) { guide = null; }
+    if (guide && !guide.isEmpty()) {
+      analyse();
+      const lineG = fac.createMultiLineString(edges.map(mkLine)), used = new Set();
+      for (let gi = 0; gi < guide.getNumGeometries(); gi++) {
+        const gp = guide.getGeometryN(gi); if (!gp.getExteriorRing) continue;
+        const ring = gp.getExteriorRing().getCoordinates().map(c => [c.x, c.y]), pts = [];
+        for (let k = 1; k < ring.length; k++) { const a = ring[k - 1], b = ring[k], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / (thr / 2))); for (let t = 0; t < n; t++) pts.push([a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n]); }
+        const far = pts.map(p => lineG.distance(fac.createPoint(C(p[0], p[1]))) > thr), N = pts.length;
+        if (far.indexOf(false) < 0) continue;
+        for (let k = 0; k < N; k++) {
+          if (!far[k] || far[(k - 1 + N) % N]) continue;
+          let e = k; while (far[(e + 1) % N] && e - k < N) e++;
+          const pa = pts[(k - 1 + N) % N], pb = pts[(e + 1) % N];
+          const pick = (p, not) => { let best = null, bd = Infinity; dangles.forEach((D, di) => { if (used.has(di) || di === not) return; const d = Math.hypot(D.p[0] - p[0], D.p[1] - p[1]); if (d < bd) { bd = d; best = di; } }); return bd <= thr * 3 ? best : null; };
+          const da = pick(pa, -1), db = da === null ? null : pick(pb, da);
+          if (da === null || db === null) continue;
+          const A = dangles[da], B = dangles[db], L = Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1]);
+          if (L > maxGap) continue;
+          used.add(da); used.add(db); cur.push([A.p, B.p]); joins.push({ a: A.p, b: B.p, len: L, kind: '외곽 따라 잇기' });
+        }
+      }
+    }
+    // (3) 짧은 틈부터 차례로
+    for (const lim of steps) {
+      for (let pass = 0; pass < 3; pass++) {
+        analyse();
+        if (!dangles.length) break;
+        const cand = [];
+        dangles.forEach((A, ai) => {
+          dangles.forEach((B, bi) => { if (bi <= ai) return; const d = Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1]); if (d > 0 && d <= lim && okDir(A, B.p, true) && okDir(B, A.p, true) && !(A.ei === B.ei && edges[A.ei].length <= 3 && d * 3 > elen(edges[A.ei]))) cand.push({ d, a: ai, b: bi, q: B.p, kind: '끝점끼리' }); });
+          nearSegs(A.p, lim).forEach(v => {
+            const ei = Math.floor(v / 1e6), k = v % 1e6, e = edges[ei];
+            if (ei === A.ei && (k <= 1 || k >= e.length - 1)) return;
+            const r = ray(A.p, A.u, e[k - 1], e[k]); if (r && r.d > 1e-6 && r.d <= lim && okDir(A, r.q)) cand.push({ d: r.d, a: ai, b: -1, q: r.q, kind: '늘여 잇기', ei, k });
+            const s = segD(A.p, e[k - 1], e[k]); if (s.d > 1e-6 && s.d <= lim && okDir(A, s.q)) cand.push({ d: s.d * 1.5, a: ai, b: -1, q: s.q, kind: '선에 붙이기', real: s.d, ei, k });
+          });
+        });
+        // 다른 끝점이 가까이(붙일 거리의 3배 안) 있으면 선에 붙이지 않고 끝점끼리 잇기를 기다림 (도로 끝 마감 등)
+        const mate = dangles.map((A, ai) => { let m = Infinity; dangles.forEach((B, bi) => { if (bi === ai) return; const d = Math.hypot(A.p[0] - B.p[0], A.p[1] - B.p[1]); if (d > 0 && d < m && okDir(A, B.p, true)) m = d; }); return m; });
+        for (let i = cand.length - 1; i >= 0; i--) { const c = cand[i]; if (c.b < 0 && mate[c.a] <= Math.min(maxGap, (c.real || c.d) * 3)) cand.splice(i, 1); }
+        if (!cand.length) continue;
+        cand.sort((x, y) => x.d - y.d);
+        let n = 0; const ins = new Map(), adds = [];
+        cand.forEach(c => { const A = dangles[c.a]; if (A.used) return; if (c.b >= 0 && dangles[c.b].used) return; if (c.b < 0 && (ins.get(c.ei) || []).some(x => x.k === c.k)) return; A.used = true; if (c.b >= 0) dangles[c.b].used = true; else { if (!ins.has(c.ei)) ins.set(c.ei, []); ins.get(c.ei).push({ k: c.k, q: c.q }); } adds.push([A.p, c.q]); joins.push({ a: A.p, b: c.q, len: c.real || c.d, kind: c.kind }); n++; });
+        // 선에 붙인 점은 그 선에 꼭짓점으로 넣어서 정확히 만나게 함
+        cur = edges.map((e, ei) => { const L = ins.get(ei); if (!L) return e; const o = e.slice(); L.sort((x, y) => y.k - x.k).forEach(x => o.splice(x.k, 0, x.q)); return o; }).concat(adds);
+        if (!n) break;
+      }
+    }
+    // 면 만들기
+    const noded = U(cur.map(mkLine));
+    const pz = new jsts.operation.polygonize.Polygonizer(); pz.add(noded);
+    const faces = pz.getPolygons().toArray(), cut = pz.getCutEdges().toArray();
+    let F = faces.length ? U(faces) : null, fill = null;
+    // (4) 그래도 못 닫힌 선(양쪽이 같은 바깥인 선) 주변만 틈 메우기로 채움
+    if (cut.length) {
+      try {
+        const bp = new jsts.operation.buffer.BufferParameters(); bp.setQuadrantSegments(8);
+        const cutG = U(cut), near = jsts.operation.buffer.BufferOp.bufferOp(cutG, G * 3, bp);
+        const base = [noded.intersection(near)]; if (F) base.push(F.intersection(near));
+        const grown = jsts.operation.buffer.BufferOp.bufferOp(U(base), G, bp);
+        const sh = []; for (let i = 0; i < grown.getNumGeometries(); i++) { const g = grown.getGeometryN(i); if (g.getExteriorRing) sh.push(fac.createPolygon(g.getExteriorRing().getCoordinates())); }
+        const closed = jsts.operation.buffer.BufferOp.bufferOp(U(sh), -G, bp);
+        fill = (F ? closed.difference(F) : closed).intersection(jsts.operation.buffer.BufferOp.bufferOp(cutG, G, bp));
+        if (fill.isEmpty() || fill.getArea() <= 0) fill = null; else F = F ? U([F, fill]) : fill;
+      } catch (e) { fill = null; }
+    }
+    return { faces: F, fill, joins, snapped, cutLen: cut.reduce((s, g) => s + g.getLength(), 0) };
+  }
+
+  const JOINC = new Map();
   function siteGeom(fid, layers, scale, opt) {
     const up = UP[fid];
     if (!up) throw new Error('업로드 정보가 없습니다. 파일을 다시 올려 주세요.');
@@ -158,8 +283,20 @@
         } else if (c.length >= 2) open.push(J0.read({ type: 'LineString', coordinates: c }));
       }
     });
-    let nOpen = 0;
-    if (open.length) {
+    let nOpen = 0, join = null;
+    const segN = open.reduce((s, l) => s + l.getNumPoints() - 1, 0), bigJoin = open.length > 2000 || segN > 40000;   // 너무 큰 도면은 자동 연결 생략 (느림)
+    if (open.length && !(opt && opt.join === false) && !bigJoin) {
+      // 끊긴 선 자동 연결 (끝점 모으기 -> 큰 틈 -> 짧은 틈 -> 그래도 남으면 그 주변만 틈 메우기)
+      const jk = fid + '|' + (layers || []).join('\u0001') + '|' + (scale || 1) + '|' + ((opt && opt.joinMax) || '');   // 같은 조건이면 다시 계산하지 않음 (좌표계 판정·도형 만들기에서 두 번 부름)
+      let jr = JOINC.get(jk); if (!jr) { jr = joinOpenLines(open.map(l => l.getCoordinates().map(c => [c.x, c.y])), 1 / (scale || 1), opt || {}); JOINC.clear(); JOINC.set(jk, jr); }
+      if (jr.faces) { const sq = (scale || 1) * (scale || 1), fs2 = polys(jr.faces).filter(p => p.getArea() * sq > 0.5); nOpen = fs2.length; fs2.forEach(f => parts.push(f)); }
+      const sc = scale || 1, s2 = p => [p[0] * sc, p[1] * sc];
+      join = { n: jr.joins.length, snapped: jr.snapped,
+        lines: { type: 'MultiLineString', coordinates: jr.joins.map(x => [s2(x.a), s2(x.b)]) },
+        lens: jr.joins.map(x => x.len * sc), kinds: jr.joins.map(x => x.kind),
+        fill: jr.fill ? mapCoords(J0.write(polyOnly(jr.fill)), s2) : null, fillArea: jr.fill ? jr.fill.getArea() * sc * sc : 0 };
+    } else if (open.length) {
+      if (bigJoin && !(opt && opt.join === false)) join = { skipped: true, lines: null, fill: null, n: 0, lens: [], kinds: [], fillArea: 0 };
       const noded = J0.union(open);                       // 교차점에서 선 분할
       const pz = new jsts.operation.polygonize.Polygonizer();
       pz.add(noded);
@@ -171,7 +308,7 @@
     let g = J0.union(parts);
     let gj = J0.write(g);
     if (scale !== 1) gj = mapCoords(gj, p => [p[0] * scale, p[1] * scale]);
-    return { gj, nOpen };
+    return { gj, nOpen, join };
   }
 
   function crsCandidates(fid, layers, opt) {
@@ -196,12 +333,14 @@
 
   function buildSite(fid, layers, key, scale, opt) {
     const J0 = jst();
-    const { gj, nOpen, outline } = siteGeom(fid, layers, scale, opt);
+    const { gj, nOpen, outline, join } = siteGeom(fid, layers, scale, opt);
     const def = CRS_BY[key][2];
     const g5 = def === TARGET ? gj : mapCoords(gj, p => tr(def, TARGET).forward(p));
     const g = polyOnly(J0.union(polys(J0.fix(J0.read(g5)))));
     const e = g.getEnvelopeInternal();
-    return { geometry: J0.write(g), area: g.getArea(), bbox: [e.getMinX(), e.getMinY(), e.getMaxX(), e.getMaxY()], polygonizedFromLines: nOpen, outline: outline || null };
+    const tf5 = gj2 => gj2 && (def === TARGET ? gj2 : mapCoords(gj2, p => tr(def, TARGET).forward(p)));
+    const joinOut = join ? Object.assign({}, join, { lines: tf5(join.lines), fill: tf5(join.fill) }) : null;
+    return { geometry: J0.write(g), area: g.getArea(), bbox: [e.getMinX(), e.getMinY(), e.getMaxX(), e.getMaxY()], polygonizedFromLines: nOpen, outline: outline || null, join: joinOut };
   }
 
   // ---------------------------------------------------------------- 면적 산정 (server.py compute_area 와 같은 규칙)

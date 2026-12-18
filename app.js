@@ -710,6 +710,7 @@ function renderCard(s) {
     <label class="field"><span>구분</span><select data-act="cat">${CATS.map(c => `<option ${c === s.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
     ${s.layers ? `<div class="layer-list">${layers || '<div class="note">레이어 없음</div>'}</div>` : ''}
     ${s.layers ? `<div class="outline-opt">
+      <label class="check"><input type="checkbox" data-act="join" ${s.join !== false ? 'checked' : ''} ${s.outline ? 'disabled' : ''}> 끊긴 선 자동 연결</label>
       <label class="check"><input type="checkbox" data-act="outline" ${s.outline ? 'checked' : ''}> 외곽선만 사용 (복잡한 도면)</label>
       <label class="gap-box" ${s.outline ? '' : 'hidden'}>틈 메우기 <input type="number" data-act="gap" min="0.5" max="100" step="0.5" value="${s.gap}"> m</label>
     </div>` : ''}
@@ -717,8 +718,20 @@ function renderCard(s) {
     ${s.busy ? `<div class="busy">${esc(s.busy)}</div>` : ''}
     ${s.area != null ? `<div class="area">면적 ${fmt(s.area)} ㎡</div>` : ''}
     ${s.poly > 0 ? `<div class="note">흩어진 선 ${s.poly}개 영역을 면으로 합성했습니다.</div>` : ''}
+    ${!s.outline && s.joinInfo ? joinNote(s.joinInfo) : ''}
     ${s.outlineInfo ? `<div class="note">외곽선 ${s.outlineInfo.parts}개 영역으로 정리${s.outlineInfo.dropped ? ` (작은 조각 ${s.outlineInfo.dropped}개 제외)` : ''}. 선이 끊겨 안쪽이 비면 틈 메우기 값을 늘리세요.</div>` : ''}
     ${s.error ? `<div class="note err">${esc(s.error)}</div>` : ''}`;
+}
+
+// 끊긴 선 자동 연결 안내 (몇 곳, 5m 넘게 이은 곳, 못 닫혀 틈 메우기로 채운 면적)
+function joinNote(ji) {
+  if (ji.skipped) return '<div class="note warn">선이 너무 많아 끊긴 선 자동 연결은 건너뛰었습니다. 경계선 레이어만 골라 주세요.</div>';
+  if (!ji.n && !ji.fillArea) return '';
+  const long = (ji.lens || []).filter(l => l >= 5).sort((a, b) => b - a);
+  let t = '끊긴 곳 ' + ji.n + '곳을 자동으로 이었습니다.';
+  if (long.length) t += ' 5m 넘게 이은 곳 ' + long.length + '곳 (가장 긴 곳 ' + fmt(long[0]) + 'm).';
+  if (ji.fillArea > 0) t += ' 선으로 못 닫힌 곳 ' + fmt(ji.fillArea) + '㎡는 틈 메우기로 채웠습니다.';
+  return '<div class="note' + (long.length || ji.fillArea > 0 ? ' warn' : '') + '">' + t + ' 지도에서 경계를 꼭 확인하세요.</div>';
 }
 
 function siteById(id) { return App.sites.find(s => String(s.id) === String(id)); }
@@ -763,7 +776,7 @@ async function addFile(file) {
     // 도형이 많은 복잡한 도면은 외곽선 모드로 시작 (선/면이 있는 레이어 전부 선택)
     const total = s.layers.reduce((a, l) => a + l.count, 0);
     s.gap = 5;
-    s.outline = total > 500;
+    s.outline = total > 3000;   // 선이 아주 많은 도면만 외곽선 모드 (그 밖에는 끊긴 선 자동 연결)
     if (s.outline) s.layers.forEach(l => { l.checked = Object.keys(l.types || {}).some(t => t !== 'Point'); });
     s.bounds = j.bounds;
     await reprocess(s);
@@ -782,7 +795,7 @@ async function reprocess(s, keepCrs) {
   try {
     if (!keepCrs) {
       s.busy = '좌표계 판정 중...'; renderCard(s);
-      const j = await api('/api/crs', { fileId: s.fileId, layers: names, outline: !!s.outline, gap: s.gap });
+      const j = await api('/api/crs', { fileId: s.fileId, layers: names, outline: !!s.outline, gap: s.gap, join: s.join !== false });
       if (my !== s.seq) return;
       const cands = j.candidates || [];
       if (!cands.length) throw new Error('좌표계 후보를 찾지 못했습니다. 도면 좌표를 확인하세요.');
@@ -838,9 +851,9 @@ async function reprocess(s, keepCrs) {
     }
     s.busy = '도형 생성 중...'; renderCard(s);
     const c = s.cands[s.crsIdx];
-    const j = await api('/api/site', { fileId: s.fileId, layers: names, crs: c.key, scale: c.scale == null ? 1 : c.scale, outline: !!s.outline, gap: s.gap });
+    const j = await api('/api/site', { fileId: s.fileId, layers: names, crs: c.key, scale: c.scale == null ? 1 : c.scale, outline: !!s.outline, gap: s.gap, join: s.join !== false });
     if (my !== s.seq) return;
-    s.geometry = j.geometry; s.area = j.area; s.bbox = j.bbox; s.poly = j.polygonizedFromLines || 0; s.outlineInfo = j.outline || null;
+    s.geometry = j.geometry; s.area = j.area; s.bbox = j.bbox; s.poly = j.polygonizedFromLines || 0; s.outlineInfo = j.outline || null; s.joinInfo = j.join || null;
     const first = !App.sitesExtent();
     setSiteFeature(s);
     s.busy = '';
@@ -890,6 +903,9 @@ function initSiteList() {
       s.layers[Number(t.dataset.i)].checked = t.checked;
       clearTimeout(s.layerTimer);
       s.layerTimer = setTimeout(() => reprocess(s), 450);
+    } else if (act === 'join') {
+      s.join = t.checked;
+      reprocess(s, true);
     } else if (act === 'outline') {
       s.outline = t.checked;
       reprocess(s, true);
